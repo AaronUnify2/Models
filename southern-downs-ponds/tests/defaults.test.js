@@ -1,7 +1,8 @@
 // Every assumption must be visible, adjustable and sourced (SPEC §9).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASSUMPTIONS, DISPLAY, assumptionGroups } from '../js/config/defaults.js';
+import { ASSUMPTIONS, DISPLAY, SOIL_AWC_BY_ORDER, awcForOrder, assumptionGroups } from '../js/config/defaults.js';
+import { readFileSync } from 'node:fs';
 
 test('every assumption has value, unit, range, label, group, note and source', () => {
   for (const [key, a] of Object.entries(ASSUMPTIONS)) {
@@ -42,4 +43,16 @@ test('imagery default exists and tile URLs are https', () => {
     for (const t of s.tiles) assert.match(t, /^https:\/\/.+\{z\}.+\{y\}.+\{x\}/);
     assert.ok(s.attribution, 'imagery needs attribution');
   }
+});
+
+test('every soil order in the area has a plant-available water value within the assumption range', () => {
+  const soils = JSON.parse(readFileSync(new URL('../data/soils.geojson', import.meta.url), 'utf8')).features;
+  const r = ASSUMPTIONS.awc_fraction;
+  for (const f of soils) {
+    const v = awcForOrder(f.properties.order, null);
+    assert.ok(v !== null, `no value for ${f.properties.order}`);
+    assert.ok(v >= r.min && v <= r.max, `${f.properties.order}: ${v}`);
+  }
+  assert.equal(awcForOrder('Unknown', 0.15), 0.15);
+  assert.ok(SOIL_AWC_BY_ORDER.source);
 });

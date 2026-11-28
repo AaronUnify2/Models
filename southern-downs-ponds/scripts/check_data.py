@@ -39,11 +39,12 @@ ALLOWED = {
                            "drain_point", "landuse", "grazing", "slope_pct", "parcel_id", "dem", "elev_m",
                            "expected_ML_per_yr", "score"},
     "drain_points.geojson": {"id", "kind", "catchment_ha"},
+    "soils.geojson": {"order", "group", "unit", "dominant", "permeability", "drainage"},
 }
-OTHER_FILES = ["aoi.json", "terrain.json", "dem_hillshade.png", "flowacc.png", "manifest.json",
+OTHER_FILES = ["aoi.json", "terrain.json", "dem_hillshade.png", "flowacc.png", "flowgrid.png", "manifest.json",
                "climate_silo.json", "climate_summary.json"]
 # candidates.geojson is large on disk but GitHub Pages gzips it (~200 KB sent)
-MAX_KB = {"contours_1m.geojson": 6144, "dem_hillshade.png": 4096, "candidates.geojson": 3072}
+MAX_KB = {"contours_1m.geojson": 6144, "dem_hillshade.png": 4096, "candidates.geojson": 3072, "flowgrid.png": 3072}
 ON_WATERCOURSE_M = 6        # find_sites.py excludes sites closer than this
 DIST_TOLERANCE_M = 3.0      # raster distance vs exact vector distance
 DEFAULT_MAX_KB = 1536

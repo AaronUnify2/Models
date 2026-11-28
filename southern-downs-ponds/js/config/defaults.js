@@ -469,6 +469,19 @@ export const SITEFINDER_SETTINGS = {
   show_coarse: { value: true, label: 'Include coarse-elevation sites', note: 'Sites where there is no LiDAR are shown dimmed and marked approximate.' },
 };
 
+// Plant-available water per mm of root zone, by Australian Soil Classification
+// order. Used with the QLD soils mapping (data/soils.geojson) so each paddock
+// gets a value for its soil instead of one clay figure. Typical values only:
+// real profiles vary a lot (depth, sodicity, stone).
+export const SOIL_AWC_BY_ORDER = {
+  source: 'Typical plant-available water capacity by soil order (APSoil and state soil-water guides); approximate.',
+  values: {
+    Vertosol: 0.17, Dermosol: 0.14, Ferrosol: 0.13, Hydrosol: 0.14, Organosol: 0.2, Chromosol: 0.11, Kurosol: 0.1,
+    Sodosol: 0.09, Kandosol: 0.1, Calcarosol: 0.1, Tenosol: 0.07, Rudosol: 0.06, Podosol: 0.06, Anthroposol: 0.1,
+  },
+};
+export const awcForOrder = (order, fallback) => SOIL_AWC_BY_ORDER.values[order] ?? fallback;
+
 // Choices for one pond's system (not numeric assumptions).
 export const SYSTEM_SETTINGS = {
   control: { value: 'smart', options: { smart: 'Smart (soil moisture)', simple: 'Simple (whenever the tank has water)' },

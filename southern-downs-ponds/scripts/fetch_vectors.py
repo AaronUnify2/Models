@@ -26,6 +26,7 @@ TOPO = f"{c.GIS}/InlandWaters/WaterCoursesAndBodies/MapServer"
 ROADS = f"{c.GIS}/Transportation/RoadsAndTracks/MapServer"
 OTHER = f"{c.GIS}/Transportation/OtherTransport/MapServer"
 LANDUSE = f"{c.GIS}/PlanningCadastre/LandUse/MapServer"
+SOILS = f"{c.GIS}/GeoscientificInformation/SoilsAndLandResource/MapServer"
 
 # Fields allowed into committed parcel data. check_data.py enforces this.
 # Lot/plan is deliberately left out: the repo is public.
@@ -99,6 +100,16 @@ def main() -> None:
     raw = fetch(f"{OTHER}/155", bbox, rail_fields)
     save("rail.geojson", c.clip_features(raw, clip, keep=rail_fields),
          title="Railways", source="QLD Other Transport, layer 155 (Railways [detail])", url=f"{OTHER}/155")
+
+    # Soils (best available polygon mapping) ------------------------------------
+    soil_fields = ["asc_ord", "spc_generic_group", "map_code_meaning", "dominant_entity_meaning", "permeability", "drainage"]
+    raw = fetch(f"{SOILS}/153", bbox, soil_fields)
+    save("soils.geojson", c.clip_features(raw, clip, keep=soil_fields,
+                                          rename={"asc_ord": "order", "spc_generic_group": "group", "map_code_meaning": "unit",
+                                                  "dominant_entity_meaning": "dominant"}),
+         title="Soils (best available mapping)",
+         source="QLD Soils and Land Resource, layer 153 (best available polygon mapping)", url=f"{SOILS}/153",
+         notes="Soil order per polygon; plant-available water is looked up from the order (approximate).")
 
     # Land use (QLUMP) -------------------------------------------------------------
     lu_fields = ["primary_", "secondary", "tertiary", "alum_code", "year"]
