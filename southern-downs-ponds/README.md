@@ -5,7 +5,7 @@ and rail drainage in the Southern Downs, QLD. A solar pump, tank and
 sprinklers carry that water into dry spells to keep pasture alive, so the
 soil builds organic matter over time. The full spec is in [SPEC.md](SPEC.md).
 
-**Status:** Stages 1 (the map), 2 (the site-finder) and 3 (pond designer and daily simulation) are done. Stage 4 (timeline, soil feedback, multiple ponds) is next.
+**Status:** Stages 1 (the map), 2 (the site-finder), 3 (pond designer and daily simulation) and 4 (timeline, soil feedback, several ponds) are done. Stage 5 is next.
 
 Personal exploration only, not a council or regulatory tool. The water rules
 and all prices are **unconfirmed placeholders**, adjustable in the app.
@@ -146,6 +146,68 @@ its diagonal, so any orientation) plus a setback outside road-type parcels, road
 surfaces and the rail corridor. In the designer the pond and the irrigated
 paddock can be dragged, the paddock starts on the side away from roads, and the
 pond warns if it reaches into a reserve or the watercourse buffer.
+
+## Timeline, soil feedback and several ponds (Stage 4)
+
+**Soil feedback** (`js/sim/soil.js`). Each zone (irrigated, baseline, and the
+catchment if *Catchment improves* is on) carries soil organic matter (SOM) and
+root depth. SOM rises in years the pasture is mostly green and falls in years
+it is mostly dormant, between a floor and a ceiling. Each 1% of SOM adds
+plant-available water, and higher SOM lets more rain soak in, so less runs off.
+Roots deepen through green seasons and die back after drought. All rates are
+placeholders with ranges. With the defaults, a 2.5 ML pond at a typical site
+takes the paddock from 2.0% to about 2.9% SOM over the 36-year record. The
+unwatered paddock also drifts up, to about 2.6%, because the 2.0% start sits
+below what these rates settle at. The gap between the two is the pond's effect.
+Turn *Soil feedback* off to compare.
+
+**Flow grid** (`data/flowgrid.png`, made by `find_sites.py`). One byte per 2 m
+cell holds the D8 flow direction and the surface type (pasture, sealed, gravel
+or rail). The browser traces each pond's catchment uphill from its footprint,
+stopping at other ponds. A pond whose catchment holds another pond is in series:
+the upper pond's spill flows into it. Soil types come from the QLD soils layer,
+with water-holding capacity looked up by soil order. The CSIRO soil grid needs a
+TERN API key, so it isn't used.
+
+**Several ponds.** Place ponds from a site card or with *Place pond*, and drag
+them and their paddocks. Each pond has its own size, paddock, tank, solar and
+battery, and the farm card adds them up. Simulations run in a Web Worker so the
+page stays smooth.
+
+**Pond score** (0–100): Water 50%, Pasture 30%, Money 20%. A broken rule (road
+reserve, watercourse buffer, the 5 ML limit) caps the score at 40. Each part
+opens into its own figures, and those open into the settings behind them.
+
+**Progressive disclosure.** At first you see the score, the rules and five
+essentials: pond size, irrigated area, tank, solar and battery. *More* settings
+sit in collapsed sections. *Advanced* (panel tools) shows the rest, including
+calibration. The site-finder's weights sit under *Fine-tune*, and the less-used
+layers sit under *More layers*.
+
+**Timeline.** Play the record day by day at several speeds, drag the range, or
+use the arrow keys. Pond water levels, the paddock's green or dry state and an
+SOM heat map follow the date. *Split* puts the system on one side and the
+no-pond baseline on the other, with a draggable divider.
+
+**Energy order and drought reserve.** Each day the pump first lifts the water
+needed for today's watering, then waters, then tops up the tank. Smart control
+keeps half the pond as a drought reserve and only draws on it to keep pasture
+alive (below 25% of plant-available water). Without this, a bigger tank could
+make reliability worse.
+
+**Optimiser.** It answers three questions:
+- *How much land?* The largest paddock that survives every drought, found by
+  bisection.
+- *Cheapest kit?* It tries all 252 mixes of pond size, solar, tank and battery
+  and plots cost against reliability.
+- *Add ponds?* It adds the next-best unconnected sites within 1 km, one at a
+  time.
+
+**Save, snapshot and tour.** The design autosaves in this browser. *Save* and
+*Load* use a JSON file. *Snapshot* saves a PNG of the map with the score card.
+*Tour* walks through seven steps and is offered on the first visit. A saved
+design holds pond coordinates, so keep it private if it points to your own
+block.
 
 ## Data credits
 
