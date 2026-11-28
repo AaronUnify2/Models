@@ -14,6 +14,15 @@
         -28.13684
       ]
     },
+    "candidates.geojson": {
+      "title": "Site-finder candidates",
+      "source": "Derived from the fused DEM (DEM_TimeSeries LiDAR + SRTM fill) with pysheds D8 flow routing.",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Raw factors per site; the app filters and scores them live (SPEC §6).",
+      "features": 5530
+    },
     "climate_silo.json": {
       "title": "Daily climate (SILO)",
       "source": "SILO DataDrill grid point -28.15, 151.8",
@@ -68,6 +77,15 @@
       "fetched": "2026-11-28",
       "notes": "Multi-directional, vertical exaggeration 2×, 3 m pixels."
     },
+    "drain_points.geojson": {
+      "title": "Road and rail drainage points (approximate)",
+      "source": "Derived from the fused DEM (DEM_TimeSeries LiDAR + SRTM fill) with pysheds D8 flow routing.",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Where flow lines cross road or rail surfaces; approximate culverts, need on-ground checking.",
+      "features": 135
+    },
     "elevation_coarse.geojson": {
       "title": "Coarse elevation (no LiDAR)",
       "source": "Derived from the QLD DEM_TimeSeries catalogue (LiDAR coverage)",
@@ -75,6 +93,14 @@
       "licence": "CC BY 4.0, © State of Queensland",
       "fetched": "2026-11-28",
       "notes": "LiDAR covers 70% of the area box."
+    },
+    "flowacc.png": {
+      "title": "Flow accumulation",
+      "source": "Derived from the fused DEM (DEM_TimeSeries LiDAR + SRTM fill) with pysheds D8 flow routing.",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Log-scaled upstream catchment, from 0.3 ha; fainter where there is no LiDAR."
     },
     "landuse.geojson": {
       "title": "Land use (QLUMP)",
