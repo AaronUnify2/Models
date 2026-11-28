@@ -82,6 +82,24 @@ async function openPage(browser, contextOpts) {
   const charts = await page.$$eval('.designer .chart', (els) => els.length);
   check(charts === 2, `both comparison charts drawn (${charts})`, failures);
   check(await page.evaluate(() => window.__map.querySourceFeatures('irrigated').length > 0), 'irrigated paddock drawn on the map', failures);
+  check(!/road reserve/.test(await page.textContent('[data-warn]')), 'a pond from a ranked site clears the road reserve', failures);
+  // drop a pond right on a road with the place tool: the reserve warning should appear
+  await page.click('#place-pond');
+  const roadPt = await page.evaluate(() => {
+    // a road vertex that is on screen and not under a panel
+    const m = window.__map;
+    for (const f of m.querySourceFeatures('roads')) {
+      const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+      for (const c of lines.flat()) {
+        const q = m.project(c);
+        if (q.x > 380 && q.x < innerWidth - 400 && q.y > 60 && q.y < innerHeight - 80) return [q.x, q.y];
+      }
+    }
+    return null;
+  });
+  await page.mouse.click(roadPt[0], roadPt[1]);
+  await page.waitForTimeout(2500);
+  check(/road reserve/.test(await page.textContent('[data-warn]')), 'a pond dropped on a road warns about the road reserve', failures);
   await page.click('.designer [data-remove]');
   await page.waitForTimeout(300);
   check(await page.$('.designer') === null, 'removing the pond clears the designer', failures);

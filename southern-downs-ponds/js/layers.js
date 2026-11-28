@@ -102,7 +102,7 @@ export function buildRegistry(ctx) {
     // ------------------------------------------------------------------ your design
     {
       id: 'design', group: 'Site-finder', label: 'Pond and irrigated area', defaultOn: true, swatch: 'line', swatchToken: 'soil-live',
-      sub: () => (ctx.hasPond ? 'Drag the green circle to move the paddock' : 'Place a pond to see it here'),
+      sub: () => (ctx.hasPond ? 'Drag the pond or the green paddock to move them' : 'Place a pond to see it here'),
       sources: () => ({ pond: { type: 'geojson', data: empty }, irrigated: { type: 'geojson', data: empty }, 'pond-pipe': { type: 'geojson', data: empty } }),
       layers: (t) => [
         { id: 'irrigated-fill', type: 'fill', source: 'irrigated', paint: { 'fill-color': t.soilLive, 'fill-opacity': 0.16 } },

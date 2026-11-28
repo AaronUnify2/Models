@@ -9,12 +9,13 @@ import { pondGeometry } from './sim/pond.js';
 import { capitalCost, valuePerHaDay } from './sim/cost.js';
 import { calibrationReport } from './sim/calibration.js';
 import { createDesigner } from './designer.js';
+import { distanceToRoadReserve } from './geo.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import {
   addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
-  distanceToWatercourse, enableIrrigatedDrag, setEntryOpacity, setEntryVisible, setPondOnMap, setSelectedParcel, setSites, setTerrain3D,
+  distanceToWatercourse, enableDrag, setEntryOpacity, setEntryVisible, setPondOnMap, setSelectedParcel, setSites, setTerrain3D,
   startPulse, updateBuffer, updatePondBadge, updateSky, wireInteraction,
 } from './map.js';
 import {
@@ -30,9 +31,11 @@ const getJSON = async (path) => {
 };
 
 async function boot() {
-  const [aoi, terrain, stats, manifest, candidates, silo] = await Promise.all(
-    ['data/aoi.json', 'data/terrain.json', 'data/stats.json', 'data/manifest.json', 'data/candidates.geojson', 'data/climate_silo.json'].map(getJSON),
+  const [aoi, terrain, stats, manifest, candidates, silo, parcelsFC, roadsFC, railFC] = await Promise.all(
+    ['data/aoi.json', 'data/terrain.json', 'data/stats.json', 'data/manifest.json', 'data/candidates.geojson', 'data/climate_silo.json',
+      'data/parcels.geojson', 'data/roads.geojson', 'data/rail.geojson'].map(getJSON),
   );
+  const reserveData = { parcels: parcelsFC, roads: roadsFC, rail: railFC };
   const climate = prepareClimate(silo);
 
   // ctx is read by the registry's label and style functions
@@ -168,23 +171,55 @@ async function boot() {
       const { feature, distance } = nearestCandidate(lng, lat);
       if (feature && distance <= 60) {
         mix = mixOf(feature.properties);
-        source = `Catchment from the nearest sampled flow-line spot, ${Math.round(distance)} m away (${(feature.properties.catchment_m2 / 1e4).toFixed(1)} ha). Edit if you know better.`;
-        [lng, lat] = feature.geometry.coordinates;
+        source = `Catchment from the nearest sampled flow-line spot, ${Math.round(distance)} m away (${(feature.properties.catchment_m2 / 1e4).toFixed(1)} ha)` +
+          `${distance > 10 ? '; a short diversion drain would feed the pond from it' : ''}. Edit if you know better.`;
       } else {
         mix = { pasture: 50000, sealed: 0, gravel: 0, rail: 0 };
         source = 'No sampled flow line within 60 m, so the catchment is set to 5 ha of pasture. Enter your own below.';
       }
     }
-    const v = store.get().values;
-    const radius = Math.sqrt(v.pond_surface_area_m2 / Math.PI);
-    const d = await distanceToWatercourse([lng, lat]);
-    const warnings = [];
-    if (d < radius + 10) warnings.push('On or touching a mapped watercourse: a pond here needs a licence at any size.');
-    else if (d - radius < v.watercourse_buffer_m) warnings.push(`Inside the ${v.watercourse_buffer_m} m watercourse buffer (an unconfirmed placeholder).`);
-    store.set({ pond: { lng, lat, mix, source, warnings, irr: null }, selectedSite: null });
+    const warnings = await pondWarnings(lng, lat);
+    const irr = defaultPaddock(lng, lat);
+    store.set({ pond: { lng, lat, mix, source, origin: [lng, lat], warnings, irr }, selectedSite: null });
     renderInspector(inspector, [], null);
     expandPanel('right');
     map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16.2), padding: framePadding(), duration: 1400 });
+  }
+
+  // Default spot for the irrigated paddock: of eight directions around the
+  // pond, the one furthest from road reserves (the owner can drag it anyway).
+  function defaultPaddock(lng, lat) {
+    const v = store.get().values;
+    const g = pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
+    const r = Math.sqrt((v.irrigated_area_ha * 1e4) / Math.PI);
+    const reach = Math.hypot(g.L, g.W) / 2 + r + 15;
+    const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
+    let best = null, bestD = -Infinity;
+    for (let k = 0; k < 8; k++) {
+      const t = (k * Math.PI) / 4;
+      const c = [lng + (reach * Math.cos(t)) / kx, lat + (reach * Math.sin(t)) / ky];
+      const d = distanceToRoadReserve(c, reserveData, v) - r;
+      if (d > bestD + 0.5) { bestD = d; best = c; }
+    }
+    return best;
+  }
+
+  // Rules the pond's footprint should respect (warnings, not blocks).
+  async function pondWarnings(lng, lat) {
+    const v = store.get().values;
+    // half the footprint's diagonal: clear whichever way the pond is turned
+    const g = pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
+    const radius = Math.hypot(g.L, g.W) / 2;
+    const warnings = [];
+    const dw = await distanceToWatercourse([lng, lat]);
+    if (dw < radius + 10) warnings.push('On or touching a mapped watercourse: a pond here needs a licence at any size.');
+    else if (dw - radius < v.watercourse_buffer_m) warnings.push(`Inside the ${v.watercourse_buffer_m} m watercourse buffer (an unconfirmed placeholder).`);
+    const dr = distanceToRoadReserve([lng, lat], reserveData, v);
+    if (dr - radius < v.sf_road_setback_m) {
+      warnings.push(`The pond's footprint reaches within ${Math.max(0, Math.round(dr - radius))} m of the road reserve or rail corridor ` +
+        `(setback ${v.sf_road_setback_m} m, unconfirmed). Drag the pond onto private land beside the drain outlet.`);
+    }
+    return warnings;
   }
 
   let simTimer = 0;
@@ -231,7 +266,20 @@ async function boot() {
     onSite: (id) => { store.set({ selectedSite: id }); showSite(id); expandPanel('right'); },
     getPlaceHandler: () => placeHandler,
   });
-  enableIrrigatedDrag(map, {
+  enableDrag(map, 'pond-fill', {
+    onDrag: (ll) => { const st = store.get(); if (!st.pond) return; st.pond.lng = ll[0]; st.pond.lat = ll[1]; scheduleMove(); },
+    onDrop: async (ll) => {
+      const st = store.get();
+      if (!st.pond) return;
+      const [ox, oy] = st.pond.origin;
+      const moved = Math.hypot((ll[0] - ox) * 111320 * Math.cos((oy * Math.PI) / 180), (ll[1] - oy) * 110540);
+      const base = st.pond.source.replace(/ Moved \d+ m .*$/, '');
+      const source = moved > 5 ? `${base} Moved ${Math.round(moved)} m from the flow line: assumes a short diversion drain feeds it.` : base;
+      const warnings = await pondWarnings(ll[0], ll[1]);
+      store.set({ pond: { ...st.pond, lng: ll[0], lat: ll[1], source, warnings } });
+    },
+  });
+  enableDrag(map, 'irrigated-fill', {
     onDrag: (ll) => { const st = store.get(); if (!st.pond) return; st.pond.irr = ll; scheduleMove(); },
     onDrop: (ll) => { const st = store.get(); if (st.pond) { st.pond.irr = ll; scheduleMove(); } },
   });
@@ -242,6 +290,7 @@ async function boot() {
       const st = store.get();
       if (!st.pond) return;
       setPondOnMap(map, st.pond, simulateGeometry(st.values), st.values.irrigated_area_ha);
+      updatePondBadge(map, st.pond);
     });
   }
   const simulateGeometry = (v) => pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
@@ -270,7 +319,8 @@ async function boot() {
     if (s.pond !== prev.pond) {
       ctx.hasPond = !!s.pond;
       if (!s.pond) { designer.close(); setPondOnMap(map, null); updatePondBadge(map, null); }
-      else if (!prev.pond || s.pond.lng !== prev.pond.lng || s.pond.lat !== prev.pond.lat) designer.open(s.pond, s.values, s.system);
+      else if (!prev.pond) designer.open(s.pond, s.values, s.system);
+      else if (s.pond.source !== prev.pond.source) designer.refreshCatchment(s.pond);
     }
     if (s.pond && (s.pond !== prev.pond || s.values !== prev.values || s.system !== prev.system)) scheduleSim();
     if (s.selectedParcel !== prev.selectedParcel) {

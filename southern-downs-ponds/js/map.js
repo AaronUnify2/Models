@@ -5,6 +5,7 @@ import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-
 import buffer from 'https://cdn.jsdelivr.net/npm/@turf/buffer@7.3.4/+esm';
 import { DISPLAY } from './config/defaults.js';
 import { DRAW_ORDER, describe } from './layers.js';
+import { distanceToLines } from './geo.js';
 
 // Topmost first: what a click or hover picks when features overlap.
 const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
@@ -328,10 +329,10 @@ export function setPondOnMap(map, pond, geometry, areaHa) {
   return f.irrCentre;
 }
 
-// Drag the irrigated circle (SPEC §5: "can be dragged").
-export function enableIrrigatedDrag(map, { onDrag, onDrop }) {
+// Drag a map shape (the pond or the irrigated circle; SPEC §5).
+export function enableDrag(map, layerId, { onDrag, onDrop }) {
   let dragging = false;
-  map.on('mousedown', 'irrigated-fill', (e) => {
+  map.on('mousedown', layerId, (e) => {
     e.preventDefault();
     dragging = true;
     map.dragPan.disable();
@@ -348,24 +349,9 @@ export function enableIrrigatedDrag(map, { onDrag, onDrop }) {
 }
 
 // Distance (m) from a point to the nearest mapped (WIM) watercourse line.
-export async function distanceToWatercourse([lng, lat]) {
+export async function distanceToWatercourse(pt) {
   if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
-  const kx = mPerDegLon(lat), ky = M_PER_DEG_LAT;
-  let best = Infinity;
-  for (const f of wimCache.features) {
-    if (f.properties.kind !== 'watercourse') continue;
-    const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
-    for (const line of lines) {
-      for (let k = 1; k < line.length; k++) {
-        const ax = (line[k - 1][0] - lng) * kx, ay = (line[k - 1][1] - lat) * ky;
-        const bx = (line[k][0] - lng) * kx, by = (line[k][1] - lat) * ky;
-        const dx = bx - ax, dy = by - ay;
-        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
-        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
-      }
-    }
-  }
-  return best;
+  return distanceToLines(pt, wimCache.features.filter((f) => f.properties.kind === 'watercourse'));
 }
 
 // Small status badge on the pond for the selected day (SPEC §5).
