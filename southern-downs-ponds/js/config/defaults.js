@@ -231,7 +231,7 @@ export const ASSUMPTIONS = {
   seepage_mm_day: { value: 1, unit: 'mm/day', min: 0, max: 40, step: 0.5, label: 'Seepage', group: 'Pond',
     note: 'Loss through the bed and sides, applied over the wetted area (floor and batters). Heavy clay holds well (~1 mm/day); ' +
       'gully ponds with cracked or sandy walls can lose far more. See the calibration note.',
-    source: 'SPEC §7.1 (1 mm/day on heavy clay).' },
+    source: 'SPEC §7.1 (1 mm/day on heavy clay); confirmed by the owner (Nov 2026) for a properly built pond with a compacted clay floor and batters.' },
   stock_head: { value: 0, unit: 'head', min: 0, max: 100, step: 1, label: 'Stock drinking from the pond', group: 'Pond',
     note: 'Cattle watering directly from the pond. Each head takes the daily amount below.', source: 'Off by default.' },
   stock_L_per_head_day: { value: 50, unit: 'L/head/day', min: 20, max: 120, step: 5, label: 'Water per head', group: 'Pond',
