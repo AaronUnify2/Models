@@ -1,0 +1,94 @@
+{
+  "box_ha": 3927,
+  "locality_ha": 1763,
+  "grazing_alum_prefixes": [
+    "2.1",
+    "3.2",
+    "4.2"
+  ],
+  "grazing_pct": 81.9,
+  "landuse": [
+    {
+      "alum_code": "2.1.0",
+      "class": "Grazing native vegetation",
+      "ha": 3214.8,
+      "pct": 81.9,
+      "grazing": true
+    },
+    {
+      "alum_code": "4.3.0",
+      "class": "Irrigated cropping",
+      "ha": 394.4,
+      "pct": 10.0,
+      "grazing": false
+    },
+    {
+      "alum_code": "3.3.0",
+      "class": "Cropping",
+      "ha": 229.8,
+      "pct": 5.9,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.4.3",
+      "class": "Rural residential without agriculture",
+      "ha": 53.1,
+      "pct": 1.4,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.4.2",
+      "class": "Rural residential with agriculture",
+      "ha": 18.7,
+      "pct": 0.5,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.8.2",
+      "class": "Quarries",
+      "ha": 7.4,
+      "pct": 0.2,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.7.2",
+      "class": "Roads",
+      "ha": 3.8,
+      "pct": 0.1,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.7.3",
+      "class": "Railways",
+      "ha": 3.0,
+      "pct": 0.1,
+      "grazing": false
+    },
+    {
+      "alum_code": "5.5.3",
+      "class": "Recreation and culture",
+      "ha": 1.9,
+      "pct": 0.0,
+      "grazing": false
+    }
+  ],
+  "landuse_year": [
+    2012
+  ],
+  "road_km": {
+    "Highway": 6.63,
+    "Connector": 6.05,
+    "Local": 10.17,
+    "Secondary": 5.51
+  },
+  "rail_km": 7.36,
+  "wim_km": {
+    "watercourse": 19.53,
+    "drainage_feature": 35.01,
+    "unmapped": 100.59
+  },
+  "parcels": 224,
+  "elev_min": 422.6,
+  "elev_max": 585.2,
+  "lidar_pct": 70
+}
