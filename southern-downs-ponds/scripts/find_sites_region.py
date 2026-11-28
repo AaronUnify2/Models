@@ -183,6 +183,16 @@ def main() -> None:
         sys.exit(f"  {len(missing)} tiles missing; run again to retry: {','.join(missing[:20])}")
     if not args.limit and not args.only:
         subprocess.run(["node", "scripts/score_region.mjs"], cwd=c.PROJECT_DIR, check=True)
+        record()
+
+
+def record() -> None:
+    summary = json.loads((c.DATA_DIR / "region" / "sites.json").read_text())["summary"]
+    c.record_source("region/sites.json", title="Region-wide pond sites (5 m site-finder)",
+                    source="Site-finder (find_sites.py) on the QLD DEM resampled to 5 m, in 5 km tiles",
+                    url=f"{c.IMG}/Elevation/DEM_TimeSeries_AllUsers/ImageServer", count=summary["sites"],
+                    notes=f"Default site-finder settings; {summary['coarse_sites']} of {summary['sites']} sites have no "
+                          "LiDAR (30 m elevation) and are approximate.")
 
 
 if __name__ == "__main__":

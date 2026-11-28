@@ -154,6 +154,55 @@
         -28.13684
       ]
     },
+    "region/climate_allora.json": {
+      "title": "Daily climate, Allora (SILO)",
+      "source": "SILO DataDrill grid point -28.05, 152.0",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27."
+    },
+    "region/climate_killarney.json": {
+      "title": "Daily climate, Killarney (SILO)",
+      "source": "SILO DataDrill grid point -28.35, 152.3",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27."
+    },
+    "region/climate_stanthorpe.json": {
+      "title": "Daily climate, Stanthorpe (SILO)",
+      "source": "SILO DataDrill grid point -28.65, 151.95",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27."
+    },
+    "region/climate_warwick.json": {
+      "title": "Daily climate, Warwick (SILO)",
+      "source": "SILO DataDrill grid point -28.2, 152.05",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27."
+    },
+    "region/lga.geojson": {
+      "title": "Southern Downs Regional Council boundary",
+      "source": "QLD Administrative Boundaries Framework, layer 11 (Local Government area)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Boundaries/AdminBoundariesFramework/MapServer/11",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Simplified to about 50 m for display.",
+      "features": 1
+    },
+    "region/region_stats.json": {
+      "title": "Regional herd, grazing land and hay",
+      "source": "ABS Agricultural Commodities (2020-21 and 2015-16, LGA level); QLUMP land use",
+      "url": "https://www.abs.gov.au/statistics/industry/agriculture/agricultural-commodities-australia/2020-21/AGCDCLGA202021.xlsx",
+      "licence": "CC BY 4.0, © Commonwealth of Australia (ABS); QLUMP © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Cattle numbers for Southern Downs (R); 2015-16 gives the upper end of the herd range."
+    },
     "roads.geojson": {
       "title": "Roads",
       "source": "QLD Roads and Tracks, layer 10",
