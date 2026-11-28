@@ -55,10 +55,14 @@ test('swatch colours are real design tokens', () => {
 });
 
 test('every clickable layer has a tooltip and a card', () => {
+  // site markers get their own breakdown card (ui.js), so only need a tooltip
+  const site = { id: 7, rank: 1, score: 88, fills: 1.5, props: { dem: 'lidar', dist_road_m: 12 } };
+  const sctx = { ...ctx, sitesById: new Map([[7, site]]) };
   for (const e of registry) {
     for (const id of e.interactive ?? []) {
-      const d = describe(id, {}, ctx);
-      assert.ok(d?.tip && d?.card?.title, `${id}: missing description`);
+      const d = describe(id, { id: 7 }, sctx);
+      if (id.startsWith('sites-')) assert.match(d?.tip ?? '', /#1/, `${id}: missing tooltip`);
+      else assert.ok(d?.tip && d?.card?.title, `${id}: missing description`);
     }
   }
 });

@@ -44,11 +44,36 @@ async function openPage(browser, contextOpts) {
   const ids = await page.$$eval('input[data-toggle]', (els) => els.map((e) => e.dataset.toggle));
   check(ids.length >= 12, `${ids.length} layer toggles rendered`, failures);
 
+  // site-finder: sites render, the summary updates, a slider re-scores live
+  const siteCount = () => page.evaluate(() => new Set(window.__map.querySourceFeatures('sites').map((f) => f.properties.id)).size);
+  const n0 = await siteCount();
+  check(n0 > 10, `site-finder shows ${n0} sites`, failures);
+  check(/sites/.test(await page.textContent('#sf-summary')), 'site-finder summary filled in', failures);
+  await page.$eval('#sf-sf_max_road_dist_m', (el) => { el.value = 50; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(400);
+  const n1 = await siteCount();
+  check(n1 < n0, `tightening road distance re-scores live (${n0} → ${n1} sites)`, failures);
+  const synced = await page.$eval('#a-sf_max_road_dist_m', (el) => el.value);
+  check(synced === '50', 'assumption drawer slider stays in sync', failures);
+  await page.$eval('#sf-sf_max_road_dist_m', (el) => { el.value = 200; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(400);
+  const pt = await page.evaluate(() => {
+    // the best-ranked site that is on screen and not under a panel
+    const m = window.__map;
+    const visible = m.querySourceFeatures('sites').map((f) => ({ r: f.properties.rank, p: m.project(f.geometry.coordinates) }))
+      .filter(({ p }) => p.x > 360 && p.x < innerWidth - 380 && p.y > 40 && p.y < innerHeight - 60)
+      .sort((a, b) => a.r - b.r)[0];
+    return [visible.p.x, visible.p.y];
+  });
+  await page.mouse.click(pt[0], pt[1]);
+  await page.waitForTimeout(500);
+  check(await page.$('.site-card') !== null, 'clicking a top site opens its breakdown', failures);
+
   const visibleLayers = (id) => page.evaluate((layerId) => {
     const m = window.__map;
     return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;
   }, id);
-  const firstLayer = { imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
+  const firstLayer = { sites: 'sites-circle', 'drain-points': 'drain-points', flowacc: 'flowacc', imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
     'topo-water': 'topo-water', 'wim-unmapped': 'wim-unmapped', 'wim-drainage': 'wim-drainage', wim: 'wim-line', parcels: 'parcels-',
     roads: 'roads', rail: 'rail', aoi: 'aoi-' };
   for (const id of ids) {

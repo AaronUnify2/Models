@@ -43,6 +43,62 @@ export function buildRegistry(ctx) {
   const lineCap = { 'line-cap': 'round', 'line-join': 'round' };
 
   return [
+    // ------------------------------------------------------------------ site-finder
+    {
+      id: 'sites', group: 'Site-finder', label: 'Candidate sites', defaultOn: true, swatch: 'dot', swatchToken: 'water',
+      sub: () => ctx.siteSummary || 'Scoring…',
+      sources: () => ({ sites: { type: 'geojson', data: empty }, 'site-selected': { type: 'geojson', data: empty } }),
+      layers: (t) => {
+        // size and brightness rise steeply with score, so strong sites glow and weak ones recede
+        const size = ['interpolate', ['linear'], ['get', 'score'], 30, 1.6, 60, 2.6, 80, 4.5, 100, 8];
+        const coarse = ['==', ['get', 'dem'], 'coarse'];
+        return [
+          { id: 'sites-pulse', type: 'circle', source: 'sites', filter: ['<=', ['get', 'rank'], 10],
+            paint: { 'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': t.water,
+              'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.5, 'circle-pitch-alignment': 'map' } },
+          { id: 'sites-circle', type: 'circle', source: 'sites',
+            layout: { 'circle-sort-key': ['get', 'score'] },
+            paint: {
+              'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, ['*', size, 0.8], 16, ['*', size, 1.6]],
+              'circle-color': t.water,
+              'circle-opacity': ['*', ['case', coarse, 0.45, 1], ['interpolate', ['linear'], ['get', 'score'], 30, 0.25, 65, 0.5, 85, 0.85, 100, 1]],
+              'circle-stroke-color': ['case', coarse, t.textDim, t.bg],
+              'circle-stroke-width': ['interpolate', ['linear'], ['get', 'score'], 60, 0, 75, 1],
+              'circle-stroke-opacity': ['case', coarse, 0.8, 0.9],
+              'circle-blur': ['case', coarse, 0.15, 0],
+            } },
+          { id: 'sites-badge-bg', type: 'circle', source: 'sites', filter: ['<=', ['get', 'rank'], 5],
+            paint: { 'circle-radius': 10, 'circle-color': t.panelSolid, 'circle-stroke-color': ['case', coarse, t.textDim, t.water],
+              'circle-stroke-width': 2, 'circle-translate': [0, -16], 'circle-translate-anchor': 'viewport' } },
+          { id: 'sites-badge', type: 'symbol', source: 'sites', filter: ['<=', ['get', 'rank'], 5],
+            layout: { 'text-field': ['case', coarse, ['concat', '≈', ['to-string', ['get', 'rank']]], ['to-string', ['get', 'rank']]],
+              'text-font': ['Noto Sans Medium'], 'text-size': 11, 'text-offset': [0, -1.45], 'text-allow-overlap': true, 'text-ignore-placement': true },
+            paint: { 'text-color': ['case', coarse, t.textDim, t.water] } },
+          { id: 'site-selected', type: 'circle', source: 'site-selected',
+            paint: { 'circle-radius': 15, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': t.text, 'circle-stroke-width': 2 } },
+        ];
+      },
+      interactive: ['sites-circle', 'sites-badge-bg'],
+    },
+    {
+      id: 'drain-points', group: 'Site-finder', label: 'Road drainage points', defaultOn: true, swatch: 'dot', swatchToken: 'water',
+      sub: () => 'Approximate culverts and drain outlets',
+      sources: () => ({ 'drain-points': { type: 'geojson', data: `${DATA}drain_points.geojson` } }),
+      layers: (t) => [{
+        id: 'drain-points', type: 'circle', source: 'drain-points',
+        paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': t.water,
+          'circle-opacity': 0.9, 'circle-stroke-color': t.bg, 'circle-stroke-width': 1 },
+      }],
+      interactive: ['drain-points'],
+    },
+    {
+      id: 'flowacc', group: 'Site-finder', label: 'Flow accumulation', defaultOn: false, swatch: 'line', swatchToken: 'water', opacity: 0.85,
+      sub: () => 'Where water gathers (fainter without LiDAR)',
+      sources: () => (terrain.flowacc_corners ? { flowacc: { type: 'image', url: `${DATA}flowacc.png`, coordinates: terrain.flowacc_corners } } : {}),
+      layers: () => (terrain.flowacc_corners ? [{ id: 'flowacc', type: 'raster', source: 'flowacc', paint: { 'raster-fade-duration': 0 } }] : []),
+      opacityProps: { raster: 'raster-opacity' },
+    },
+
     // ------------------------------------------------------------------ terrain
     {
       id: 'imagery', group: 'Terrain', label: 'Satellite imagery', defaultOn: true,
@@ -190,9 +246,14 @@ export function buildRegistry(ctx) {
       sources: () => ({ parcels: { type: 'geojson', data: `${DATA}parcels.geojson`, generateId: true } }),
       layers: (t) => [
         { id: 'parcels-fill', type: 'fill', source: 'parcels',
-          paint: { 'fill-color': t.text, 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.07, 0] } },
+          paint: { 'fill-color': ['case', ['boolean', ['feature-state', 'selected'], false], t.water, t.text],
+            'fill-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 0.1,
+              ['boolean', ['feature-state', 'hover'], false], 0.07, 0] } },
         { id: 'parcels-line', type: 'line', source: 'parcels',
           paint: { 'line-color': t.parcel, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 1.2] } },
+        { id: 'parcels-selected', type: 'line', source: 'parcels',
+          paint: { 'line-color': t.water, 'line-width': 2.4,
+            'line-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 1, 0] } },
       ],
       interactive: ['parcels-fill'],
     },
@@ -239,12 +300,12 @@ export function buildRegistry(ctx) {
 
 // Map draw order, bottom to top. The wim-unmapped entry owns the shared
 // 'wim' source, so it must come before the other WIM entries.
-export const DRAW_ORDER = ['imagery', 'hillshade', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
-  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi'];
+export const DRAW_ORDER = ['imagery', 'hillshade', 'flowacc', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
+  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites'];
 
 // Order rows appear in the panel.
-export const GROUP_ORDER = ['Terrain', 'Water', 'Land'];
-export const ROW_ORDER = ['imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
+export const GROUP_ORDER = ['Site-finder', 'Terrain', 'Water', 'Land'];
+export const ROW_ORDER = ['sites', 'drain-points', 'flowacc', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
   'parcels', 'landuse', 'roads', 'rail', 'aoi'];
 
 // What hovering shows (short) and clicking shows (a card), per map layer.
@@ -256,7 +317,12 @@ export function describe(layerId, props, ctx) {
       return {
         tip: `<b>Property boundary</b> <span>${String(dash(p.tenure)).toLowerCase()}</span>`,
         card: { title: 'Property boundary', chip: ['Cadastre'],
-          rows: [['Parcel type', dash(p.parcel_typ)], ['Tenure', dash(p.tenure)]] },
+          rows: [['Parcel type', dash(p.parcel_typ)], ['Tenure', dash(p.tenure)]],
+          action: p._fid != null && p.parcel_typ === 'Lot Type Parcel'
+            ? (ctx.selectedParcel === p._fid ? { id: 'clear-parcel', label: 'Clear property selection' }
+              : { id: 'select-parcel', label: 'Select this property', value: p._fid })
+            : null,
+          note: ctx.selectedParcel === p._fid ? 'Selected. Sites inside it score the "Inside selected property" points; you can also show only these.' : null },
       };
     case 'landuse-fill': {
       const grazing = (ctx.stats?.grazing_alum_prefixes ?? []).some((g) => String(p.alum_code).startsWith(g));
@@ -319,6 +385,20 @@ export function describe(layerId, props, ctx) {
       return {
         tip: `<b>${dash(p.route_name)}</b>`,
         card: { title: dash(p.route_name), chip: ['Railway'], rows: [['Section', dash(p.section_name)], ['Status', dash(p.operational_status)]] },
+      };
+    case 'sites-circle':
+    case 'sites-badge-bg': {
+      const site = ctx.sitesById?.get(p.id);
+      if (!site) return null;
+      const approx = site.props.dem === 'coarse' ? ' <span>≈ approximate</span>' : '';
+      return { tip: `<b>#${site.rank} · ${Math.round(site.score)}</b>${approx} <span>${site.fills.toFixed(1)} fills/yr · ${site.props.dist_road_m} m to road</span>` };
+    }
+    case 'drain-points':
+      return {
+        tip: `<b>Drainage point</b> <span>${dash(p.catchment_ha)} ha · ${dash(p.kind)}</span>`,
+        card: { title: 'Road drainage point', chip: ['Approximate', 'water'],
+          rows: [['Crossing', dash(p.kind)], ['Catchment above it', `${dash(p.catchment_ha)} ha`]],
+          note: 'Where a flow line crosses a road or rail surface: roughly where a culvert or table-drain outlet should be. Elevation-based flow paths miss real culverts, so check on the ground.' },
       };
     case 'coarse-fill':
       return {

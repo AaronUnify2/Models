@@ -1,17 +1,19 @@
 // App bootstrap: load the prepared data, build the map and panels, and
 // keep them in step through one small state store.
 
-import { ASSUMPTIONS, DISPLAY } from './config/defaults.js';
+import { ASSUMPTIONS, DISPLAY, SITEFINDER_NMS_RADIUS_M, SITEFINDER_SETTINGS } from './config/defaults.js';
+import { runSiteFinder } from './sitefinder.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import {
   addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
-  setEntryOpacity, setEntryVisible, setTerrain3D, updateBuffer, updateSky, wireInteraction,
+  setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D, startPulse, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
 import {
   $, renderAssumptions, renderHeadline, renderInspector, renderLanduseLegend, renderLayerList,
-  renderRules, renderSources, updateRowState, updateSubs,
+  renderRules, renderSiteCard, renderSiteFinderPanel, renderSources, syncInputs, updateRowState,
+  updateSiteFinderSummary, updateSubs,
 } from './ui.js';
 
 const getJSON = async (path) => {
@@ -21,12 +23,13 @@ const getJSON = async (path) => {
 };
 
 async function boot() {
-  const [aoi, terrain, stats, manifest] = await Promise.all(
-    ['data/aoi.json', 'data/terrain.json', 'data/stats.json', 'data/manifest.json'].map(getJSON),
+  const [aoi, terrain, stats, manifest, candidates] = await Promise.all(
+    ['data/aoi.json', 'data/terrain.json', 'data/stats.json', 'data/manifest.json', 'data/candidates.geojson'].map(getJSON),
   );
 
   // ctx is read by the registry's label and style functions
-  const ctx = { aoi, terrain, stats, values: assumptionValues(ASSUMPTIONS), imagery: DISPLAY.imagery.default, contourMode: '5' };
+  const ctx = { aoi, terrain, stats, values: assumptionValues(ASSUMPTIONS), imagery: DISPLAY.imagery.default, contourMode: '5',
+    sitesById: new Map(), siteSummary: '', selectedParcel: null };
   const registry = buildRegistry(ctx);
   const byId = Object.fromEntries(registry.map((e) => [e.id, e]));
 
@@ -36,8 +39,12 @@ async function boot() {
     imagery: ctx.imagery,
     contourMode: ctx.contourMode,
     values: ctx.values,
+    settings: Object.fromEntries(Object.entries(SITEFINDER_SETTINGS).map(([k, x]) => [k, x.value])),
+    selectedParcel: null,
+    selectedSite: null,
     theme: document.documentElement.dataset.theme || 'dark',
   });
+  const setValue = (key, v) => store.set((s) => ({ values: { ...s.values, [key]: clampAssumption(ASSUMPTIONS[key], v) } }));
 
   // ---------------------------------------------------------------- panels
   $('#area-label').textContent = `${aoi.label} area · Southern Downs`;
@@ -50,12 +57,15 @@ async function boot() {
   });
   renderLanduseLegend(list, stats);
   renderInspector($('#inspector'), [], null);
+  renderSiteFinderPanel($('#sitefinder-panel'), store.get().values, store.get().settings, {
+    onValue: setValue,
+    onSetting: (k, on) => store.set((s) => ({ settings: { ...s.settings, [k]: on } })),
+  });
   renderRules($('#rules-body'), store.get().values);
   renderSources($('#sources-list'), manifest);
   $('#lu-year').textContent = stats.landuse_year?.join(', ') ?? '–';
   $('#lidar-pct').textContent = `${stats.lidar_pct}%`;
-  renderAssumptions($('#assumptions-body'), store.get().values,
-    (key, v) => store.set((s) => ({ values: { ...s.values, [key]: clampAssumption(ASSUMPTIONS[key], v) } })),
+  renderAssumptions($('#assumptions-body'), store.get().values, setValue,
     () => store.set({ values: assumptionValues(ASSUMPTIONS) }));
   setupPanels();
   setupTheme(store);
@@ -71,6 +81,8 @@ async function boot() {
       if (!addTerrainSource(m, terrain)) $('#terrain-3d').hidden = true;
       repaint(m, registry, tok());
       applyAll(m);
+      runSF();
+      startPulse(m);
       await updateBuffer(m, store.get().values.watercourse_buffer_m);
       document.body.classList.add('map-ready');
     },
@@ -92,13 +104,44 @@ async function boot() {
     setContourMode(m, s.contourMode);
   }
 
+  // ---------------------------------------------------------------- site-finder
+  let lastResult = null;
+  function runSF() {
+    const s = store.get();
+    lastResult = runSiteFinder(candidates.features, s.values, s.settings, { selectedParcel: s.selectedParcel }, SITEFINDER_NMS_RADIUS_M);
+    ctx.sitesById = new Map(lastResult.sites.map((x) => [x.id, x]));
+    const n = lastResult.sites.length;
+    ctx.siteSummary = n ? `${n} sites · top 5 numbered` : 'No sites match the settings';
+    if (map.getSource('sites')) setSites(map, lastResult.sites, s.selectedSite);
+    updateSiteFinderSummary(lastResult, s.settings, s.selectedParcel);
+    updateSubs(list, registry);
+    if (s.selectedSite != null) showSite(s.selectedSite);
+  }
+  let sfFrame = 0;
+  const scheduleSF = () => { cancelAnimationFrame(sfFrame); sfFrame = requestAnimationFrame(runSF); };
+
+  const inspector = $('#inspector');
+  const clearInspector = () => { store.set({ selectedSite: null }); renderInspector(inspector, [], null); };
+  function showSite(id) {
+    const site = ctx.sitesById.get(id);
+    if (site) renderSiteCard(inspector, site, store.get().values, { onClear: clearInspector });
+    else inspector.innerHTML = '<div class="empty"><h3>That site is filtered out now.</h3><p>The current settings leave it out, or a better site within 50 m replaced it.</p></div>';
+  }
+  function onAction(action, value) {
+    if (action === 'select-parcel') store.set({ selectedParcel: Number(value) });
+    if (action === 'clear-parcel') store.set({ selectedParcel: null });
+    renderInspector(inspector, [], null);
+  }
+
   wireInteraction(map, {
     tooltip: $('#tooltip'),
     getCtx: () => ctx,
     onPick: (cards) => {
-      renderInspector($('#inspector'), cards, () => renderInspector($('#inspector'), [], null));
+      store.set({ selectedSite: null });
+      renderInspector(inspector, cards, clearInspector, onAction);
       if (cards.length) expandPanel('right');
     },
+    onSite: (id) => { store.set({ selectedSite: id }); showSite(id); expandPanel('right'); },
   });
 
   // ---------------------------------------------------------------- react to state
@@ -121,7 +164,14 @@ async function boot() {
       const hint = $('#contour-hint');
       if (hint) hint.textContent = s.contourMode === '1' ? '1 m lines appear from zoom 14, LiDAR areas only.' : 'Index lines every 25 m.';
     }
+    if (s.values !== prev.values || s.settings !== prev.settings || s.selectedParcel !== prev.selectedParcel) scheduleSF();
+    if (s.selectedParcel !== prev.selectedParcel) {
+      ctx.selectedParcel = s.selectedParcel;
+      if (ready) setSelectedParcel(map, s.selectedParcel, prev.selectedParcel);
+    }
+    if (s.selectedSite !== prev.selectedSite && ready && lastResult) setSites(map, lastResult.sites, s.selectedSite);
     if (s.values !== prev.values) {
+      syncInputs(s.values);
       renderRules($('#rules-body'), s.values);
       if (s.values.watercourse_buffer_m !== prev.values.watercourse_buffer_m && ready) {
         scheduleBuffer(map, s.values.watercourse_buffer_m);
@@ -148,7 +198,7 @@ async function boot() {
   map.on('rotate', () => { $('#compass-icon').style.transform = `rotate(${-map.getBearing()}deg)`; });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') renderInspector($('#inspector'), [], null);
+    if (e.key === 'Escape') clearInspector();
   });
 }
 

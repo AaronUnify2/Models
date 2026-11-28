@@ -1,7 +1,8 @@
 // Panel rendering: layer rows, headline figures, the inspector, the
 // assumptions drawer, rules and data sources.
 
-import { ASSUMPTIONS, DISPLAY, assumptionGroups } from './config/defaults.js';
+import { ASSUMPTIONS, DISPLAY, SITEFINDER_SETTINGS, assumptionGroups } from './config/defaults.js';
+import { FACTORS, FILTER_LABELS, catchmentMix } from './sitefinder.js';
 import { GROUP_ORDER, ROW_ORDER, landuseClasses } from './layers.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -147,11 +148,11 @@ const EMPTY = `
   <div class="empty">
     <svg class="empty__icon" aria-hidden="true"><use href="#i-pond"/></svg>
     <h3>No ponds yet.</h3>
-    <p>Site-finding arrives in Stage 2: glowing candidate sites to click, then a pond to design here.</p>
-    <p>For now, click anything on the map (a creek, a road, a paddock) to see what it is.</p>
+    <p>Click a glowing site to see why it scored as it did. Numbered sites are the current top five.</p>
+    <p>Tune the site-finder in the left panel, or click a creek, road or paddock to see what it is.</p>
   </div>`;
 
-export function renderInspector(el, cards, onClear) {
+export function renderInspector(el, cards, onClear, onAction) {
   if (!cards || !cards.length) { el.innerHTML = EMPTY; return; }
   el.innerHTML = cards.map((c, i) => {
     const [chipText, tone] = c.chip || [];
@@ -162,50 +163,150 @@ export function renderInspector(el, cards, onClear) {
       ${c.rows?.length ? `<dl>${c.rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd class="num">${esc(v)}</dd>`).join('')}</dl>` : ''}
       ${c.link && /^https?:\/\//.test(c.link[0]) ? `<p class="note"><a href="${esc(c.link[0])}" target="_blank" rel="noopener">${esc(c.link[1])} ↗</a></p>` : ''}
       ${c.note ? `<p class="note">${esc(c.note)}</p>` : ''}
+      ${c.action ? `<p style="margin:12px 0 0"><button class="btn" type="button" data-action="${esc(c.action.id)}" data-value="${esc(c.action.value ?? '')}">${esc(c.action.label)}</button></p>` : ''}
     </article>`;
   }).join('');
   el.querySelector('[data-clear]')?.addEventListener('click', onClear);
+  el.querySelectorAll('[data-action]').forEach((b) => b.addEventListener('click', () => onAction?.(b.dataset.action, b.dataset.value)));
 }
 
 // ------------------------------------------------------------------ assumptions drawer
 
+const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2))));
+
+// One slider row for an assumption. Every input carries data-assumption, so
+// syncInputs() can keep duplicates (left panel and drawer) in step.
+export function sliderRow(key, spec, v, { compact = false, idPrefix = 'a' } = {}) {
+  const disabled = spec.offline ? 'disabled' : '';
+  return `<div class="assumption ${compact ? 'assumption--compact' : ''}" data-key="${key}">
+    <div class="assumption__top">
+      <label for="${idPrefix}-${key}">${esc(spec.label)}</label>
+      ${spec.placeholder ? '<span class="chip chip--warn">Placeholder</span>' : ''}
+      ${spec.offline ? '<span class="chip">Re-run scripts</span>' : ''}
+      <span class="assumption__value"><span data-val="${key}">${fmt(v)}</span><small>${esc(spec.unit)}</small></span>
+    </div>
+    <input type="range" id="${idPrefix}-${key}" min="${spec.min}" max="${spec.max}" step="${spec.step ?? 'any'}" value="${v}" data-assumption="${key}" ${disabled}>
+    ${compact ? '' : `<div class="assumption__range"><span>${spec.min} ${esc(spec.unit)}</span><span>${spec.max} ${esc(spec.unit)}</span></div>
+    <details><summary>Why this value?</summary><p>${esc(spec.note)}</p><p><strong>Source:</strong> ${esc(spec.source)}</p></details>`}
+  </div>`;
+}
+
 export function renderAssumptions(el, values, onChange, onReset) {
   const html = [];
   for (const [group, items] of assumptionGroups()) {
-    html.push(`<h3 class="label" style="margin:4px 0 2px">${esc(group)}</h3>`);
-    for (const [key, spec] of items) {
-      const v = values[key];
-      html.push(`<div class="assumption" data-key="${key}">
-        <div class="assumption__top">
-          <label for="a-${key}">${esc(spec.label)}</label>
-          ${spec.placeholder ? '<span class="chip chip--warn">Placeholder</span>' : ''}
-          <span class="assumption__value"><span data-val="${key}">${v}</span><small>${esc(spec.unit)}</small></span>
-        </div>
-        <input type="range" id="a-${key}" min="${spec.min}" max="${spec.max}" step="${spec.step ?? 'any'}" value="${v}" data-assumption="${key}">
-        <div class="assumption__range"><span>${spec.min} ${esc(spec.unit)}</span><span>${spec.max} ${esc(spec.unit)}</span></div>
-        <details><summary>Why this value?</summary><p>${esc(spec.note)}</p><p><strong>Source:</strong> ${esc(spec.source)}</p></details>
-      </div>`);
-    }
+    html.push(`<h3 class="label" style="margin:12px 0 2px">${esc(group)}</h3>`);
+    for (const [key, spec] of items) html.push(sliderRow(key, spec, values[key]));
   }
   html.push('<div style="margin-top:10px"><button class="btn" type="button" data-reset>Reset to defaults</button></div>');
   el.innerHTML = html.join('');
   el.querySelectorAll('input[type=range]').forEach(setFill);
+  bindSliders(el, onChange);
+  el.querySelector('[data-reset]').addEventListener('click', onReset);
+}
+
+function bindSliders(el, onChange) {
   el.addEventListener('input', (ev) => {
     const t = ev.target;
     if (!t.matches('[data-assumption]')) return;
-    setFill(t);
-    el.querySelector(`[data-val="${t.dataset.assumption}"]`).textContent = t.value;
     onChange(t.dataset.assumption, Number(t.value));
   });
-  el.querySelector('[data-reset]').addEventListener('click', () => {
-    for (const [key, spec] of Object.entries(ASSUMPTIONS)) {
-      const input = el.querySelector(`[data-assumption="${key}"]`);
-      input.value = spec.value;
-      setFill(input);
-      el.querySelector(`[data-val="${key}"]`).textContent = spec.value;
-    }
-    onReset();
+}
+
+// Bring every assumption input and readout on the page in line with values.
+export function syncInputs(values) {
+  document.querySelectorAll('input[data-assumption]').forEach((input) => {
+    const v = values[input.dataset.assumption];
+    if (v === undefined) return;
+    if (Number(input.value) !== v) input.value = v;
+    setFill(input);
   });
+  document.querySelectorAll('[data-val]').forEach((n) => {
+    const v = values[n.dataset.val];
+    if (v !== undefined) n.textContent = fmt(v);
+  });
+}
+
+// ------------------------------------------------------------------ site-finder panel
+
+const SF_KEYS = ['watercourse_buffer_m', 'sf_max_road_dist_m', 'sf_min_fills_per_yr', 'sf_max_catchment_ha', 'sf_max_slope_pct', 'sf_reference_pond_ML'];
+
+export function renderSiteFinderPanel(el, values, settings, { onValue, onSetting }) {
+  const toggles = Object.entries(SITEFINDER_SETTINGS).map(([k, spec]) => `
+    <label class="layer__row sf-toggle" title="${esc(spec.note)}">
+      <span></span><span class="layer__name">${esc(spec.label)}</span>
+      <span class="switch"><input type="checkbox" data-setting="${k}" ${settings[k] ? 'checked' : ''}><span class="switch__track"></span></span>
+    </label>`).join('');
+  const weights = FACTORS.map((f) => sliderRow(f.weight, ASSUMPTIONS[f.weight], values[f.weight], { compact: true, idPrefix: 'sf' })).join('');
+  el.innerHTML = `
+    <div class="layer-group__title label">Site-finder settings</div>
+    <p class="hint sf-summary" id="sf-summary" aria-live="polite">Scoring…</p>
+    <div class="sf-toggles">${toggles}</div>
+    <div class="sf-sliders">${SF_KEYS.map((k) => sliderRow(k, ASSUMPTIONS[k], values[k], { compact: true, idPrefix: 'sf' })).join('')}</div>
+    <details class="section sf-weights"><summary>Score weights</summary>
+      <div class="section__body">${weights}
+        <p class="hint">Weights are relative: the score is the weighted share of full marks, 0–100.</p></div>
+    </details>`;
+  el.querySelectorAll('input[type=range]').forEach(setFill);
+  bindSliders(el, onValue);
+  el.addEventListener('change', (ev) => {
+    if (ev.target.matches('[data-setting]')) onSetting(ev.target.dataset.setting, ev.target.checked);
+  });
+}
+
+export function updateSiteFinderSummary(result, settings, selectedParcel) {
+  const el = document.getElementById('sf-summary');
+  if (!el) return;
+  const n = result.sites.length;
+  const coarse = result.sites.filter((x) => x.props.dem === 'coarse').length;
+  let html = n
+    ? `<strong>${n} sites</strong> (best within 50 m)${coarse ? `, ${coarse} approximate` : ''}. ${result.passed} of ${result.total} sampled spots pass the filters.`
+    : `<strong>No sites match.</strong> Try a smaller buffer, a longer road distance, a bigger max catchment or fewer fills per year.`;
+  const top = Object.entries(result.excluded).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  if (top.length) html += ` Most left out: ${top.map(([k, c]) => `${esc(FILTER_LABELS[k])} (${c})`).join('; ')}.`;
+  if (settings.within_property && selectedParcel == null) html += ' <em>Select a property on the map to use "within selected property".</em>';
+  el.innerHTML = html;
+}
+
+// ------------------------------------------------------------------ site breakdown card
+
+export function renderSiteCard(el, site, v, { onClear }) {
+  const p = site.props;
+  const mix = catchmentMix(p);
+  const ha = (m2) => (m2 / 1e4).toFixed(m2 < 1e4 ? 2 : 1);
+  const roadHa = (mix.sealed + mix.gravel + mix.rail) / 1e4;
+  const warnings = [];
+  if (p.dem === 'coarse') warnings.push(['≈ Approximate: no LiDAR here', 'warn']);
+  if (p.dist_drainage_feature_m != null && p.dist_drainage_feature_m <= 10) warnings.push(['On a drainage feature', 'warn']);
+  if (p.dist_unassessed_m != null && p.dist_unassessed_m <= 10) warnings.push(['On unassessed drainage', 'warn']);
+  const bars = FACTORS.filter((f) => site.contributions[f.key] !== undefined).map((f) => `
+    <div class="factor">
+      <span class="factor__label">${esc(f.label)}</span>
+      <span class="factor__bar"><span style="width:${Math.round(site.factors[f.key] * 100)}%"></span></span>
+      <span class="factor__pts num">+${site.contributions[f.key].toFixed(0)}</span>
+    </div>`).join('');
+  const rows = [
+    ['Expected yield', `${site.expectedML.toFixed(2)} ML in a median year (${site.fills.toFixed(1)} fills of ${fmt(v.sf_reference_pond_ML)} ML)`],
+    ['Catchment', `${ha(p.catchment_m2)} ha${roadHa > 0 ? ` (road/rail ${roadHa.toFixed(2)} ha)` : ''}`],
+    ['To road or rail', `${p.dist_road_m} m`],
+    ['Below a drain point', p.dist_drain_m == null ? 'no' : `${p.dist_drain_m} m along the flow path`],
+    ['To mapped watercourse', p.dist_watercourse_m == null ? '> area' : `${p.dist_watercourse_m} m`],
+    ['Ground slope', `${p.slope_pct}%`],
+    ['Land use', p.landuse || '–'],
+    ['Elevation', `${p.elev_m} m (${p.dem === 'coarse' ? '30 m data' : 'LiDAR'})`],
+  ];
+  el.innerHTML = `<article class="card site-card">
+    <div class="card__head">
+      <div style="flex:1"><div class="eyebrow">Candidate site · #${site.rank}</div>
+        <div class="site-score"><span class="num">${Math.round(site.score)}</span><small>/ 100</small></div></div>
+      <button class="icon-btn" data-clear aria-label="Clear selection" title="Clear"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    ${warnings.map(([t, tone]) => `<span class="chip chip--${tone}">${esc(t)}</span>`).join(' ')}
+    <div class="factors">${bars}</div>
+    <dl>${rows.map(([k, val]) => `<dt>${esc(k)}</dt><dd class="num">${esc(val)}</dd>`).join('')}</dl>
+    <p style="margin:14px 0 0"><button class="btn" type="button" disabled aria-describedby="place-note">Place pond here</button></p>
+    <p class="note" id="place-note">The pond designer arrives in Stage 3. Yields here are yearly screening estimates; Stage 3 simulates each day of the climate record.</p>
+  </article>`;
+  el.querySelector('[data-clear]').addEventListener('click', onClear);
 }
 
 // ------------------------------------------------------------------ rules + sources

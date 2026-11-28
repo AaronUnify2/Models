@@ -7,7 +7,7 @@ import { DISPLAY } from './config/defaults.js';
 import { DRAW_ORDER, describe } from './layers.js';
 
 // Topmost first: what a click or hover picks when features overlap.
-const PICK_PRIORITY = ['wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
+const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
   'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'coarse-fill', 'landuse-fill'];
 
 export function createMap({ container, aoi, onReady }) {
@@ -191,7 +191,7 @@ export function setTerrain3D(map, on, tok) {
 
 // ------------------------------------------------------------------ hover + click
 
-export function wireInteraction(map, { tooltip, getCtx, onPick }) {
+export function wireInteraction(map, { tooltip, getCtx, onPick, onSite }) {
   let hovered = null; // { source, id }
   const pickable = () => PICK_PRIORITY.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
 
@@ -219,7 +219,7 @@ export function wireInteraction(map, { tooltip, getCtx, onPick }) {
     const parcel = feats.find((f) => f.layer.id === 'parcels-fill');
     setHover(parcel);
     const show = top && !(top.layer.id === 'parcels-fill' && map.getZoom() < DISPLAY.parcelLabelMinZoom);
-    const d = show ? describe(top.layer.id, top.properties, getCtx()) : null;
+    const d = show ? describe(top.layer.id, { ...top.properties, _fid: top.id }, getCtx()) : null;
     if (d?.tip) {
       tooltip.innerHTML = d.tip;
       tooltip.style.left = `${e.point.x}px`;
@@ -234,6 +234,8 @@ export function wireInteraction(map, { tooltip, getCtx, onPick }) {
 
   map.on('click', (e) => {
     const feats = pick(e.point, 6);
+    const site = feats.find((f) => f.layer.id.startsWith('sites-'));
+    if (site && onSite) { onSite(site.properties.id); return; }
     // one card per kind of thing under the click, topmost first, at most 3
     const seen = new Set();
     const cards = [];
@@ -241,12 +243,48 @@ export function wireInteraction(map, { tooltip, getCtx, onPick }) {
       const kind = f.layer.id.replace(/-(fill|line|unsealed)$/, '');
       if (seen.has(kind)) continue;
       seen.add(kind);
-      const d = describe(f.layer.id, f.properties, getCtx());
+      const d = describe(f.layer.id, { ...f.properties, _fid: f.id }, getCtx());
       if (d?.card) cards.push(d.card);
       if (cards.length === 3) break;
     }
     onPick(cards, e.lngLat);
   });
+}
+
+// ------------------------------------------------------------------ site-finder layers
+
+// Push the live results to the map: ranked sites and the selected ring.
+export function setSites(map, sites, selectedId) {
+  const feats = sites.map((x) => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: x.coord },
+    properties: { id: x.id, rank: x.rank, score: Math.round(x.score), dem: x.props.dem },
+  }));
+  map.getSource('sites')?.setData({ type: 'FeatureCollection', features: feats });
+  const sel = sites.find((x) => x.id === selectedId);
+  map.getSource('site-selected')?.setData({ type: 'FeatureCollection',
+    features: sel ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: sel.coord }, properties: {} }] : [] });
+}
+
+// Pulsing rings on the best sites (SPEC §5A.4). Off for reduced motion.
+export function startPulse(map) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const period = 1800;
+  const frame = (now) => {
+    if (map.getLayer('sites-pulse') && map.getLayoutProperty('sites-pulse', 'visibility') !== 'none') {
+      const t = (now % period) / period;
+      const ease = 1 - Math.pow(1 - t, 2);
+      map.setPaintProperty('sites-pulse', 'circle-radius', ['+', ['interpolate', ['linear'], ['get', 'score'], 0, 5, 100, 11], 3 + 16 * ease]);
+      map.setPaintProperty('sites-pulse', 'circle-stroke-opacity', ['*', 0.8 * (1 - t), ['case', ['==', ['get', 'dem'], 'coarse'], 0.4, 1]]);
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// Highlight the selected property (feature-state on the parcels source).
+export function setSelectedParcel(map, id, prev) {
+  if (prev != null) map.setFeatureState({ source: 'parcels', id: prev }, { selected: false });
+  if (id != null) map.setFeatureState({ source: 'parcels', id }, { selected: true });
 }
 
 export { maplibregl };

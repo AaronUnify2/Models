@@ -437,12 +437,36 @@ input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border-radius
   transition: background var(--t-ui) var(--ease);
 }
 .btn:hover { background: var(--panel-hover); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn:disabled:hover { background: transparent; }
 
 .sources { list-style: none; padding: 0 !important; }
 .sources li { padding: 8px 0; border-top: 1px solid var(--panel-border); margin: 0 !important; }
 .sources li:first-child { border-top: 0; }
 .sources .src-title { display: block; color: var(--text); font-weight: 500; }
 .sources .src-meta { display: block; font-size: 12px; }
+
+/* ---------------------------------------------------------------- site-finder */
+
+.sitefinder { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--panel-border); }
+.sitefinder .sf-summary { padding: 0 8px 6px; }
+.sitefinder .sf-summary strong { color: var(--text); font-weight: 600; }
+.sf-toggle { grid-template-columns: 0 1fr auto; min-height: 34px; }
+.sf-sliders, .sf-weights .section__body { padding: 0 8px; }
+.assumption--compact { padding: 6px 0; border-top: 0; }
+.assumption--compact .assumption__value { font-size: 15px; }
+.assumption--compact label { font-size: 13px; font-weight: 500; }
+input[type='range']:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.site-score { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.site-score .num { font-family: var(--font-display); font-weight: 600; font-size: 40px; line-height: 1; color: var(--water); text-shadow: var(--glow-water); }
+.site-score small { color: var(--text-dim); font-size: 13px; }
+.site-card .chip { margin-top: 8px; }
+.factors { display: grid; gap: 7px; margin-top: 14px; }
+.factor { display: grid; grid-template-columns: 9.5em 1fr 2.4em; align-items: center; gap: 10px; font-size: 12px; color: var(--text-dim); }
+.factor__bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.factor__bar span { display: block; height: 100%; border-radius: 3px; background: var(--water); transition: width var(--t-slow) var(--ease); }
+.factor__pts { text-align: right; color: var(--text); font-weight: 500; }
 
 /* ---------------------------------------------------------------- map chrome */
 
