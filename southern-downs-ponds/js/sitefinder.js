@@ -32,9 +32,15 @@ export function expectedML(p, v) {
 
 export const fillsPerYear = (p, v) => expectedML(p, v) / v.sf_reference_pond_ML;
 
-// Radius (m) of a round pond holding the reference volume at the average depth.
+// Clearance radius (m) of the reference pond: half the diagonal of a
+// rectangle holding the volume at the average depth, with the designer's
+// length-to-width ratio. Using the half-diagonal keeps the whole footprint
+// clear whichever way the pond is turned.
 export function pondRadiusM(v) {
-  return Math.sqrt((v.sf_reference_pond_ML * 1000) / v.sf_pond_avg_depth_m / Math.PI);
+  const area = (v.sf_reference_pond_ML * 1000) / v.sf_pond_avg_depth_m;
+  const aspect = v.pond_aspect || 1;
+  const w = Math.sqrt(area / aspect);
+  return Math.hypot(w * aspect, w) / 2;
 }
 
 // Catchment fit: full marks for 1–3 fills a year, tapering (on a log scale)
@@ -80,6 +86,7 @@ export function scoreSite(p, v, ctx = {}) {
 export function filterReason(p, v, s = {}, ctx = {}) {
   const wc = p.dist_watercourse_m == null ? Infinity : p.dist_watercourse_m;
   if (wc - pondRadiusM(v) < v.watercourse_buffer_m) return 'buffer';
+  if (p.dist_reserve_m != null && p.dist_reserve_m - pondRadiusM(v) < v.sf_road_setback_m) return 'reserve';
   if (p.dist_road_m > v.sf_max_road_dist_m) return 'road';
   if (p.catchment_m2 > v.sf_max_catchment_ha * 1e4) return 'catchment_max';
   if (fillsPerYear(p, v) < v.sf_min_fills_per_yr) return 'catchment_min';
@@ -92,6 +99,7 @@ export function filterReason(p, v, s = {}, ctx = {}) {
 
 export const FILTER_LABELS = {
   buffer: 'inside the watercourse buffer (pond footprint included)',
+  reserve: 'pond would reach into the road reserve (footprint plus setback)',
   road: 'too far from road or rail',
   catchment_max: 'catchment too big (stream-like)',
   catchment_min: 'catchment too small to fill the pond',

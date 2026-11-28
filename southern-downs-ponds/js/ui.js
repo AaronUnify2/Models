@@ -287,7 +287,7 @@ export function renderSiteCard(el, site, v, { onClear, onPlace }) {
   const rows = [
     ['Expected yield', `${site.expectedML.toFixed(2)} ML in a median year (${site.fills.toFixed(1)} fills of ${fmt(v.sf_reference_pond_ML)} ML)`],
     ['Catchment', `${ha(p.catchment_m2)} ha${roadHa > 0 ? ` (road/rail ${roadHa.toFixed(2)} ha)` : ''}`],
-    ['To road or rail', `${p.dist_road_m} m`],
+    ['To road or rail', `${p.dist_road_m} m (reserve ${p.dist_reserve_m ?? '–'} m)`],
     ['Below a drain point', p.dist_drain_m == null ? 'no' : `${p.dist_drain_m} m along the flow path`],
     ['To mapped watercourse', p.dist_watercourse_m == null ? '> area' : `${p.dist_watercourse_m} m`],
     ['Ground slope', `${p.slope_pct}%`],

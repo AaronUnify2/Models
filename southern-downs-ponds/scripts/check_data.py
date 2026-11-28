@@ -34,7 +34,7 @@ ALLOWED = {
     "contours_5m.geojson": {"elev", "index"},
     "contours_1m.geojson": {"elev", "index"},
     "elevation_coarse.geojson": {"note"},
-    "candidates.geojson": {"id", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2", "dist_road_m",
+    "candidates.geojson": {"id", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2", "dist_road_m", "dist_reserve_m",
                            "dist_watercourse_m", "dist_drainage_feature_m", "dist_unassessed_m", "dist_drain_m",
                            "drain_point", "landuse", "grazing", "slope_pct", "parcel_id", "dem", "elev_m",
                            "expected_ML_per_yr", "score"},

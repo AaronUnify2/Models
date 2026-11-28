@@ -13,7 +13,7 @@ import {
 const V = { ...assumptionValues(ASSUMPTIONS), sf_reference_pond_ML: 1, runoff_pasture: 0.08 };
 const S = Object.fromEntries(Object.entries(SITEFINDER_SETTINGS).map(([k, x]) => [k, x.value]));
 const site = (over = {}) => ({
-  id: 1, catchment_m2: 30000, sealed_m2: 0, gravel_m2: 0, rail_m2: 0, dist_road_m: 20, dist_watercourse_m: 400,
+  id: 1, catchment_m2: 30000, sealed_m2: 0, gravel_m2: 0, rail_m2: 0, dist_road_m: 20, dist_reserve_m: 60, dist_watercourse_m: 400,
   dist_drain_m: null, grazing: true, slope_pct: 2, parcel_id: 5, dem: 'lidar', ...over,
 });
 const feature = (p, lon = 151.8, lat = -28.16) => ({ type: 'Feature', properties: p, geometry: { type: 'Point', coordinates: [lon, lat] } });
@@ -42,8 +42,11 @@ test('catchment fit: full marks for 1–3 fills, zero at ½ and 6, tapering betw
   assert.ok(catchmentFit(4.5) > 0 && catchmentFit(4.5) < 1);
 });
 
-test('pond footprint radius: 1 ML at 1.5 m average depth is about 14.6 m', () => {
-  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5 }) - 14.57) < 0.05);
+test('pond clearance radius is half the footprint diagonal', () => {
+  // 1 ML at 1.5 m average depth = 666.7 m²; square → side 25.8 m, half-diagonal 18.3 m
+  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5, pond_aspect: 1 }) - 18.26) < 0.05);
+  // 2:1 → 36.5 × 18.3 m, half-diagonal 20.4 m
+  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5, pond_aspect: 2 }) - 20.41) < 0.05);
 });
 
 test('buffer filter includes the pond footprint, not just the centre point', () => {
@@ -131,4 +134,20 @@ test('on the real candidates, no result sits within the buffer plus footprint (a
 
 test('pre-filter in data prep is wider than the live sliders allow', () => {
   assert.ok(ASSUMPTIONS.candidate_max_catchment_ha.value >= ASSUMPTIONS.sf_max_catchment_ha.max);
+});
+
+test('the pond footprint plus setback must clear the road reserve', () => {
+  const v = { ...V, sf_road_setback_m: 5 };
+  const r = pondRadiusM(v);
+  assert.equal(filterReason(site({ dist_reserve_m: r + 4 }), v, S), 'reserve');
+  assert.equal(filterReason(site({ dist_reserve_m: r + 6 }), v, S), null);
+  assert.equal(filterReason(site({ dist_reserve_m: null }), v, S), null, 'older data without the field is not filtered');
+});
+
+test('on the real candidates, no result reaches into the road reserve', () => {
+  const fc = JSON.parse(readFileSync(new URL('../data/candidates.geojson', import.meta.url), 'utf8'));
+  const v = assumptionValues(ASSUMPTIONS);
+  const { sites } = runSiteFinder(fc.features, v, S, {}, 50);
+  assert.ok(sites.length > 0);
+  for (const x of sites) assert.ok(x.props.dist_reserve_m - pondRadiusM(v) >= v.sf_road_setback_m, `site ${x.id}`);
 });

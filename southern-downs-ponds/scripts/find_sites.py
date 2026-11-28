@@ -275,6 +275,15 @@ def main() -> None:
             lot_geoms.append(shp_transform(to_mga, shape(f["geometry"])))
             lot_ids.append(i + 1)
     reserve = rasterize(reserve_geoms, shp, T).astype(bool)
+    # road reserve for the pond-footprint setback: road-type parcels, road
+    # surfaces, and the rail corridor (corridor parcels aren't identified in
+    # the cadastre data, so the rail line is widened to a typical reserve)
+    road_parcels = [shp_transform(to_mga, shape(f["geometry"])) for f in parcels
+                    if f["properties"].get("parcel_typ") == "Road Type Parcel"]
+    rail_reserve = rasterize([g.buffer(A["rail_reserve_width_m"] / 2, cap_style=2) for g, _ in load_lines("rail.geojson", to_mga)],
+                             shp, T, all_touched=True).astype(bool)
+    road_reserve = rasterize(road_parcels, shp, T).astype(bool) | surface | rail_reserve
+    dist_reserve = distance_to(road_reserve, res)
     parcel_r = rasterize(lot_geoms, shp, T, values=lot_ids, dtype="int32")
 
     wb = json.loads((c.DATA_DIR / "waterbodies.geojson").read_text())["features"]
@@ -329,6 +338,7 @@ def main() -> None:
             "gravel_m2": int(round(wacc["gravel"][rr, cc] * cell_m2)),
             "rail_m2": int(round(wacc["rail"][rr, cc] * cell_m2)),
             "dist_road_m": int(round(float(dist_surface[rr, cc]))),
+            "dist_reserve_m": int(round(float(dist_reserve[rr, cc]))),
             "dist_watercourse_m": None if np.isinf(dist_wc[rr, cc]) else int(round(float(dist_wc[rr, cc]))),
             "dist_drainage_feature_m": None if np.isinf(dist_df[rr, cc]) else int(round(float(dist_df[rr, cc]))),
             "dist_unassessed_m": None if np.isinf(dist_un[rr, cc]) else int(round(float(dist_un[rr, cc]))),

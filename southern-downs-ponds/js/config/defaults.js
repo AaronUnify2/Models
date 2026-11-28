@@ -45,6 +45,13 @@ export const ASSUMPTIONS = {
       'fall to zero at this distance. The idea is to catch runoff from existing road and rail drainage.',
     source: 'SPEC §6 (max_road_dist); default chosen for Stage 2.',
   },
+  sf_road_setback_m: {
+    value: 5, unit: 'm', min: 0, max: 50, step: 1, placeholder: true,
+    label: 'Setback from road reserve', group: 'Site-finder',
+    note: 'The pond\'s whole footprint must sit on private land at least this far outside the road reserve or rail corridor, ' +
+      'beside the drain outlet rather than in it. Council or Transport and Main Roads may want more.',
+    source: 'SPEC §11 (ponds belong on private land beside the drain outlet, not in the road reserve); distance unconfirmed.',
+  },
   sf_min_fills_per_yr: {
     value: 1, unit: 'fills/yr', min: 0, max: 3, step: 0.1,
     label: 'Min fills per median year', group: 'Site-finder',
@@ -76,8 +83,8 @@ export const ASSUMPTIONS = {
   sf_pond_avg_depth_m: {
     value: 1.5, unit: 'm', min: 0.5, max: 3, step: 0.1,
     label: 'Pond average depth', group: 'Site-finder',
-    note: 'Footprint ≈ volume ÷ average depth (a 1 ML pond at 1.5 m is about 670 m², roughly 29 m ' +
-      'across). Average depth is below the maximum because of the battered sides.',
+    note: 'Footprint ≈ volume ÷ average depth (a 2.5 ML pond at 1.5 m is about 1,670 m²; at 2:1 that is roughly 58 × 29 m). ' +
+      'Average depth is below the maximum because of the battered sides. The buffer and road-reserve checks keep half the footprint\'s diagonal clear.',
     source: 'Judgement; refined by the pond geometry in Stage 3.',
   },
   sf_drain_min_m: {
@@ -167,6 +174,12 @@ export const ASSUMPTIONS = {
     value: 10, unit: 'm', min: 5, max: 30, step: 1, offline: true,
     label: 'Rail corridor width', group: 'Data prep (re-run scripts to change)',
     note: 'Width of the rail formation and ballast that sheds water.', source: 'SPEC §6 step 3 (10 m).',
+  },
+  rail_reserve_width_m: {
+    value: 30, unit: 'm', min: 10, max: 100, step: 5, offline: true,
+    label: 'Rail corridor reserve width', group: 'Data prep (re-run scripts to change)',
+    note: 'Width of land treated as rail reserve for the pond setback. Corridor parcels are not identified in the cadastre data, so the line is widened to a typical corridor.',
+    source: 'Judgement; QLD rail corridors are commonly 20–40 m wide.',
   },
   drain_point_merge_m: {
     value: 40, unit: 'm', min: 0, max: 100, step: 5, offline: true,
