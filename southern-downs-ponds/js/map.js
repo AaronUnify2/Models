@@ -157,6 +157,38 @@ export function setContourMode(map, mode) {
 }
 export const contourLayerFilter = (mode) => (id) => (mode === '1' ? true : !id.startsWith('contours-1m'));
 
+// ------------------------------------------------------------------ 3D terrain
+
+// Terrain-RGB tiles built offline from the same LiDAR DEM (make_terrain_tiles.py).
+export function addTerrainSource(map, terrain) {
+  const t = terrain.terrain_tiles;
+  if (!t || map.getSource('dem')) return false;
+  const base = new URL('.', document.baseURI).href;
+  map.addSource('dem', {
+    type: 'raster-dem', tiles: [base + t.path], tileSize: t.tileSize, encoding: t.encoding,
+    minzoom: t.minzoom, maxzoom: t.maxzoom, bounds: t.bounds,
+  });
+  return true;
+}
+
+// The horizon fades into the app background so the land floats in the dark.
+export function updateSky(map, tok) {
+  if (typeof map.setSky !== 'function') return;
+  map.setSky({ 'sky-color': tok.bg, 'horizon-color': tok.bg, 'fog-color': tok.bg,
+    'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 });
+}
+
+export function setTerrain3D(map, on, tok) {
+  if (on) {
+    map.setTerrain({ source: 'dem', exaggeration: DISPLAY.terrainExaggeration });
+    updateSky(map, tok);
+    map.easeTo({ pitch: 58, bearing: map.getBearing() || -20, duration: 1200 });
+  } else {
+    map.setTerrain(null);
+    map.easeTo({ pitch: 0, duration: 800 });
+  }
+}
+
 // ------------------------------------------------------------------ hover + click
 
 export function wireInteraction(map, { tooltip, getCtx, onPick }) {

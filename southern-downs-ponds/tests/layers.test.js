@@ -94,3 +94,11 @@ test('layer labels follow live assumption changes (regression)', () => {
   live.values = { ...live.values, watercourse_buffer_m: 200 };
   assert.match(wim.sub(), /200 m/);
 });
+
+test('3D terrain tiles exist for every zoom the source declares', () => {
+  const t = ctx.terrain.terrain_tiles;
+  assert.ok(t, 'terrain.json has no terrain_tiles');
+  for (let z = t.minzoom; z <= t.maxzoom; z++) {
+    assert.ok(existsSync(join(root, 'data/terrain-rgb', String(z))), `no tiles at zoom ${z}`);
+  }
+});

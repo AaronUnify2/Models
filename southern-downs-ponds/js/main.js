@@ -6,8 +6,8 @@ import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import {
-  addHatch, addRegistry, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
-  setEntryOpacity, setEntryVisible, updateBuffer, wireInteraction,
+  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
+  setEntryOpacity, setEntryVisible, setTerrain3D, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
 import {
   $, renderAssumptions, renderHeadline, renderInspector, renderLanduseLegend, renderLayerList,
@@ -68,6 +68,7 @@ async function boot() {
     onReady: async (m) => {
       addHatch(m, tok().danger);
       addRegistry(m, registry, tok());
+      if (!addTerrainSource(m, terrain)) $('#terrain-3d').hidden = true;
       repaint(m, registry, tok());
       applyAll(m);
       await updateBuffer(m, store.get().values.watercourse_buffer_m);
@@ -129,6 +130,7 @@ async function boot() {
     if (s.theme !== prev.theme && ready) {
       repaint(map, registry, tok());
       applyAll(map);
+      if (map.getTerrain?.()) updateSky(map, tok());
     }
     updateSubs(list, registry);
   });
@@ -138,6 +140,11 @@ async function boot() {
   $('#zoom-out').onclick = () => map.zoomOut();
   $('#reset-view').onclick = () => map.fitBounds(aoi.bbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 900 });
   $('#reset-north').onclick = () => map.easeTo({ bearing: 0, pitch: 0, duration: 500 });
+  $('#terrain-3d').onclick = (e) => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    setTerrain3D(map, on, tok());
+  };
   map.on('rotate', () => { $('#compass-icon').style.transform = `rotate(${-map.getBearing()}deg)`; });
 
   document.addEventListener('keydown', (e) => {
