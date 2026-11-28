@@ -1,0 +1,31 @@
+name: southern-downs-ponds
+
+on:
+  push:
+    paths: ['southern-downs-ponds/**', '.github/workflows/southern-downs-ponds.yml']
+  pull_request:
+    paths: ['southern-downs-ponds/**', '.github/workflows/southern-downs-ponds.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: southern-downs-ponds
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests (assumptions, layers, contrast)
+        run: node --test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Data checks (bounds, sizes, privacy)
+        run: |
+          pip install requests==2.32.3 shapely==2.1.1
+          python scripts/check_data.py
