@@ -1,0 +1,220 @@
+// The map: MapLibre setup, adding registry layers, visibility, opacity,
+// theme repainting, the watercourse buffer, hover tooltips and clicks.
+
+import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
+import buffer from 'https://cdn.jsdelivr.net/npm/@turf/buffer@7.3.4/+esm';
+import { DISPLAY } from './config/defaults.js';
+import { DRAW_ORDER, describe } from './layers.js';
+
+// Topmost first: what a click or hover picks when features overlap.
+const PICK_PRIORITY = ['wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
+  'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'coarse-fill', 'landuse-fill'];
+
+export function createMap({ container, aoi, onReady }) {
+  const [minX, minY, maxX, maxY] = aoi.bbox;
+  const map = new maplibregl.Map({
+    container,
+    style: {
+      version: 8,
+      glyphs: `${new URL('fonts/glyphs/', document.baseURI).href}{fontstack}/{range}.pbf`,
+      sources: {},
+      layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#0d1110' } }],
+    },
+    bounds: [[minX, minY], [maxX, maxY]],
+    fitBoundsOptions: { padding: framePadding() },
+    maxBounds: padBounds(aoi.bbox, 0.08),
+    maxZoom: DISPLAY.maxZoom,
+    minZoom: 11,
+    attributionControl: { compact: true },
+    dragRotate: true,
+    pitchWithRotate: true,
+    cooperativeGestures: false,
+  });
+  map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
+  map.once('load', () => onReady?.(map));
+  return map;
+}
+
+// Keep the area clear of the floating panels when framing it.
+export function framePadding() {
+  const w = window.innerWidth;
+  if (w <= 720) return { top: 70, bottom: 90, left: 20, right: 20 };
+  const cs = getComputedStyle(document.documentElement);
+  const px = (v) => parseFloat(cs.getPropertyValue(v)) || 0;
+  const left = document.body.classList.contains('left-collapsed') ? 80 : px('--left-w') + 40;
+  const right = document.body.classList.contains('right-collapsed') ? 80 : px('--right-w') + 40;
+  return { top: 40, bottom: 40, left, right };
+}
+
+function padBounds([a, b, c, d], f) {
+  const dx = (c - a) * f, dy = (d - b) * f;
+  return [[a - dx * 4, b - dy * 4], [c + dx * 4, d + dy * 4]];
+}
+
+// ------------------------------------------------------------------ layers
+
+export function addRegistry(map, registry, tok) {
+  const byId = Object.fromEntries(registry.map((e) => [e.id, e]));
+  for (const id of DRAW_ORDER) {
+    const entry = byId[id];
+    for (const [sid, src] of Object.entries(entry.sources())) {
+      if (!map.getSource(sid)) map.addSource(sid, src);
+    }
+    for (const layer of entry.layers(tok)) map.addLayer(layer);
+  }
+}
+
+export function layerIds(entry, tok) {
+  return entry.layers(tok).map((l) => l.id);
+}
+
+export function setEntryVisible(map, entry, tok, visible, extra = () => true) {
+  for (const l of entry.layers(tok)) {
+    const show = visible && extra(l.id) && (l.layout?.visibility ?? 'visible') !== 'none';
+    map.setLayoutProperty(l.id, 'visibility', show ? 'visible' : 'none');
+  }
+}
+
+export function setEntryOpacity(map, entry, tok, opacity) {
+  for (const l of entry.layers(tok)) {
+    const prop = entry.opacityProps?.[l.type];
+    if (prop) map.setPaintProperty(l.id, prop, opacity);
+  }
+}
+
+// Re-apply every paint property (theme change).
+export function repaint(map, registry, tok) {
+  for (const entry of registry) {
+    for (const l of entry.layers(tok)) {
+      if (!map.getLayer(l.id)) continue;
+      for (const [k, v] of Object.entries(l.paint || {})) {
+        if (k === 'raster-opacity') continue;
+        map.setPaintProperty(l.id, k, v);
+      }
+    }
+  }
+  map.setPaintProperty('background', 'background-color', tok.bg);
+  addHatch(map, tok.danger);
+}
+
+// Diagonal hatch for the no-go buffer, drawn in the danger colour.
+export function addHatch(map, color) {
+  const size = 24;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.strokeStyle = color;
+  g.globalAlpha = 0.7;
+  g.lineWidth = 2;
+  for (let i = -size; i <= size * 2; i += 8) {
+    g.beginPath(); g.moveTo(i, size); g.lineTo(i + size, 0); g.stroke();
+  }
+  const data = g.getImageData(0, 0, size, size);
+  if (map.hasImage('hatch-danger')) map.updateImage('hatch-danger', data);
+  else map.addImage('hatch-danger', data, { pixelRatio: 2 });
+}
+
+// ------------------------------------------------------------------ buffer
+
+let wimCache = null;
+export async function updateBuffer(map, metres) {
+  if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
+  const lines = wimCache.features.filter((f) => f.properties.kind === 'watercourse');
+  const coords = [];
+  for (const f of lines) {
+    if (f.geometry.type === 'LineString') coords.push(f.geometry.coordinates);
+    else if (f.geometry.type === 'MultiLineString') coords.push(...f.geometry.coordinates);
+  }
+  let data = { type: 'FeatureCollection', features: [] };
+  if (metres > 0 && coords.length) {
+    // One multi-line buffered as a whole comes back already merged, so
+    // overlapping bands don't double up in darkness.
+    const merged = { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: coords } };
+    const b = buffer(merged, metres, { units: 'meters', steps: 6 });
+    if (b) data = { type: 'FeatureCollection', features: [b] };
+  }
+  map.getSource('wim-buffer')?.setData(data);
+}
+
+// ------------------------------------------------------------------ contours
+
+let oneMetreLoaded = false;
+export function setContourMode(map, mode) {
+  const z = DISPLAY.contours.oneMetreMinZoom;
+  if (mode === '1') {
+    if (!oneMetreLoaded) {
+      map.getSource('contours-1m').setData('data/contours_1m.geojson');
+      oneMetreLoaded = true;
+    }
+    map.setLayerZoomRange('contours-5m', 0, z);
+    map.setLayerZoomRange('contours-5m-label', DISPLAY.contours.labelMinZoom, z);
+    map.setLayerZoomRange('contours-1m', z, 24);
+    map.setLayerZoomRange('contours-1m-label', Math.max(z, DISPLAY.contours.labelMinZoom), 24);
+  } else {
+    map.setLayerZoomRange('contours-5m', 0, 24);
+    map.setLayerZoomRange('contours-5m-label', DISPLAY.contours.labelMinZoom, 24);
+  }
+}
+export const contourLayerFilter = (mode) => (id) => (mode === '1' ? true : !id.startsWith('contours-1m'));
+
+// ------------------------------------------------------------------ hover + click
+
+export function wireInteraction(map, { tooltip, getCtx, onPick }) {
+  let hovered = null; // { source, id }
+  const pickable = () => PICK_PRIORITY.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+
+  const pick = (point, radius = 4) => {
+    const layers = pickable();
+    if (!layers.length) return [];
+    const box = [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]];
+    const feats = map.queryRenderedFeatures(box, { layers });
+    feats.sort((a, b) => PICK_PRIORITY.indexOf(a.layer.id) - PICK_PRIORITY.indexOf(b.layer.id));
+    return feats;
+  };
+
+  const setHover = (f) => {
+    if (hovered) map.setFeatureState(hovered, { hover: false });
+    hovered = null;
+    if (f && f.layer.id === 'parcels-fill' && f.id !== undefined) {
+      hovered = { source: 'parcels', id: f.id };
+      map.setFeatureState(hovered, { hover: true });
+    }
+  };
+
+  map.on('mousemove', (e) => {
+    const feats = pick(e.point);
+    const top = feats[0];
+    const parcel = feats.find((f) => f.layer.id === 'parcels-fill');
+    setHover(parcel);
+    const show = top && !(top.layer.id === 'parcels-fill' && map.getZoom() < DISPLAY.parcelLabelMinZoom);
+    const d = show ? describe(top.layer.id, top.properties, getCtx()) : null;
+    if (d?.tip) {
+      tooltip.innerHTML = d.tip;
+      tooltip.style.left = `${e.point.x}px`;
+      tooltip.style.top = `${e.point.y}px`;
+      tooltip.classList.add('is-on');
+    } else {
+      tooltip.classList.remove('is-on');
+    }
+    map.getCanvas().style.cursor = top ? 'pointer' : '';
+  });
+  map.on('mouseout', () => { tooltip.classList.remove('is-on'); setHover(null); });
+
+  map.on('click', (e) => {
+    const feats = pick(e.point, 6);
+    // one card per kind of thing under the click, topmost first, at most 3
+    const seen = new Set();
+    const cards = [];
+    for (const f of feats) {
+      const kind = f.layer.id.replace(/-(fill|line|unsealed)$/, '');
+      if (seen.has(kind)) continue;
+      seen.add(kind);
+      const d = describe(f.layer.id, f.properties, getCtx());
+      if (d?.card) cards.push(d.card);
+      if (cards.length === 3) break;
+    }
+    onPick(cards, e.lngLat);
+  });
+}
+
+export { maplibregl };

@@ -1,0 +1,334 @@
+// The layer registry: one entry per row in the layers panel. Each entry
+// says where its data comes from, how it is drawn (as functions of the CSS
+// colour tokens, so it follows the theme), and what hovering or clicking
+// shows. map.js and ui.js read this; nothing here touches the DOM.
+
+import { DISPLAY } from './config/defaults.js';
+
+const DATA = 'data/';
+const empty = { type: 'FeatureCollection', features: [] };
+
+// Land use classes (ALUM). Only grazing gets a meaning colour (olive, the
+// "recovering ground" token): everything else stays neutral (SPEC §5A.1).
+export function landuseClasses(grazingPrefixes = ['2.1', '3.2', '4.2']) {
+  return [
+    { key: 'grazing', label: 'Grazing', test: (c) => grazingPrefixes.some((p) => c.startsWith(p)), color: (t) => t.soilMid, opacity: 0.3 },
+    { key: 'cropping', label: 'Dryland cropping & horticulture', test: (c) => /^3\./.test(c), color: () => '#c2b59a', opacity: 0.2 },
+    { key: 'irrigated', label: 'Irrigated cropping', test: (c) => /^4\./.test(c), color: () => '#93a9b3', opacity: 0.2 },
+    { key: 'intensive', label: 'Residential, roads & other uses', test: (c) => /^5\./.test(c), color: () => '#d5d8d6', opacity: 0.24 },
+    { key: 'natural', label: 'Conservation & natural', test: (c) => /^1\./.test(c), color: () => '#7f9488', opacity: 0.2 },
+    { key: 'other', label: 'Other', test: () => true, color: () => '#9aa09d', opacity: 0.16 },
+  ];
+}
+
+function landuseColorExpr(t, classes, prop) {
+  // ALUM codes look like "2.1.0"; match on the first three characters.
+  const prefixes = {};
+  const codes = ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '2.4', '2.5', '3.1', '3.2', '3.3', '3.4', '3.5', '3.6',
+    '4.1', '4.2', '4.3', '4.4', '4.5', '4.6', '5.1', '5.2', '5.3', '5.4', '5.5', '5.6', '5.7', '5.8', '5.9', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6'];
+  for (const code of codes) {
+    const cls = classes.find((c) => c.test(code));
+    prefixes[code] = prop === 'color' ? cls.color(t) : cls.opacity;
+  }
+  const fallback = prop === 'color' ? '#9aa09d' : 0.16;
+  return ['match', ['slice', ['coalesce', ['get', 'alum_code'], ''], 0, 3],
+    ...Object.entries(prefixes).flat(), fallback];
+}
+
+const KIND_LABEL = { watercourse: 'Mapped watercourse', drainage_feature: 'Drainage feature', unmapped: 'Unassessed drainage' };
+
+export function buildRegistry(ctx) {
+  const { terrain, stats, values } = ctx;
+  const classes = landuseClasses(stats?.grazing_alum_prefixes);
+  const lineCap = { 'line-cap': 'round', 'line-join': 'round' };
+
+  return [
+    // ------------------------------------------------------------------ terrain
+    {
+      id: 'imagery', group: 'Terrain', label: 'Satellite imagery', defaultOn: true,
+      swatch: 'image', control: 'imagery', opacity: 1,
+      sub: () => DISPLAY.imagery.sources[ctx.imagery || DISPLAY.imagery.default].name,
+      sources: () => Object.fromEntries(Object.entries(DISPLAY.imagery.sources).map(([k, s]) => [
+        `imagery-${k}`, { type: 'raster', tiles: s.tiles, tileSize: 256, maxzoom: s.maxzoom, attribution: s.attribution },
+      ])),
+      layers: (t) => Object.keys(DISPLAY.imagery.sources).map((k) => {
+        const p = DISPLAY.imagery[t.theme === 'light' ? 'light' : 'dark'];
+        return {
+          id: `imagery-${k}`, type: 'raster', source: `imagery-${k}`,
+          layout: { visibility: k === (ctx.imagery || DISPLAY.imagery.default) ? 'visible' : 'none' },
+          paint: { 'raster-saturation': p.saturation, 'raster-brightness-max': p.brightnessMax, 'raster-contrast': p.contrast, 'raster-fade-duration': 250 },
+        };
+      }),
+      opacityProps: { raster: 'raster-opacity' },
+    },
+    {
+      id: 'hillshade', group: 'Terrain', label: 'Hillshade', defaultOn: true, swatch: 'relief', opacity: 0.85,
+      sub: () => 'From LiDAR elevation',
+      sources: () => ({
+        hillshade: { type: 'image', url: `${DATA}dem_hillshade.png`, coordinates: terrain.hillshade_corners },
+      }),
+      layers: () => [{ id: 'hillshade', type: 'raster', source: 'hillshade', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }],
+      opacityProps: { raster: 'raster-opacity' },
+    },
+    {
+      id: 'landuse', group: 'Land', label: 'Land use', defaultOn: false, swatch: 'fill', swatchToken: 'soil-mid',
+      sub: () => `Grazing highlighted · mapped ${stats?.landuse_year?.join(', ') ?? ''}`,
+      control: 'landuse-legend',
+      sources: () => ({ landuse: { type: 'geojson', data: `${DATA}landuse.geojson` } }),
+      layers: (t) => [
+        { id: 'landuse-fill', type: 'fill', source: 'landuse',
+          paint: { 'fill-color': landuseColorExpr(t, classes, 'color'), 'fill-opacity': landuseColorExpr(t, classes, 'opacity') } },
+        { id: 'landuse-line', type: 'line', source: 'landuse',
+          paint: { 'line-color': landuseColorExpr(t, classes, 'color'), 'line-opacity': 0.45, 'line-width': 0.8 } },
+      ],
+      interactive: ['landuse-fill'],
+    },
+    {
+      id: 'coarse', group: 'Terrain', label: 'Coarse elevation', defaultOn: true, swatch: 'dash', swatchToken: 'text-dim',
+      sub: () => `No LiDAR here (LiDAR covers ${stats?.lidar_pct ?? '–'}%)`,
+      sources: () => ({ coarse: { type: 'geojson', data: `${DATA}elevation_coarse.geojson` } }),
+      layers: (t) => [
+        { id: 'coarse-fill', type: 'fill', source: 'coarse', paint: { 'fill-color': t.textDim, 'fill-opacity': 0.05 } },
+        { id: 'coarse-line', type: 'line', source: 'coarse', layout: lineCap,
+          paint: { 'line-color': t.textDim, 'line-opacity': 0.7, 'line-width': 1.1, 'line-dasharray': [2, 3] } },
+      ],
+      interactive: ['coarse-fill'],
+    },
+    {
+      id: 'contours', group: 'Terrain', label: 'Contours', defaultOn: true, swatch: 'contour', control: 'contours',
+      sub: () => (ctx.contourMode === '1' ? '1 m where LiDAR exists, zoom in' : '5 m interval'),
+      sources: () => ({
+        'contours-5m': { type: 'geojson', data: `${DATA}contours_5m.geojson` },
+        'contours-1m': { type: 'geojson', data: empty }, // loaded on demand (3 MB)
+      }),
+      layers: (t) => {
+        const line = (src, id) => ({
+          id, type: 'line', source: src, layout: lineCap,
+          paint: {
+            'line-color': ['case', ['get', 'index'], t.contourIndex, t.contour],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['case', ['get', 'index'], 0.8, 0.5], 17, ['case', ['get', 'index'], 1.6, 0.9]],
+          },
+        });
+        const label = (src, id) => ({
+          id, type: 'symbol', source: src, minzoom: DISPLAY.contours.labelMinZoom, filter: ['get', 'index'],
+          layout: {
+            'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['concat', ['to-string', ['get', 'elev']], ' m'],
+            'text-font': ['Noto Sans Medium'], 'text-size': 10, 'text-max-angle': 30, 'text-padding': 8,
+          },
+          paint: { 'text-color': t.contourIndex, 'text-halo-color': t.labelHalo, 'text-halo-width': 1.4 },
+        });
+        return [line('contours-5m', 'contours-5m'), line('contours-1m', 'contours-1m'),
+          label('contours-5m', 'contours-5m-label'), label('contours-1m', 'contours-1m-label')];
+      },
+    },
+
+    // ------------------------------------------------------------------ water
+    {
+      id: 'topo-water', group: 'Water', label: 'Watercourses & water bodies', defaultOn: true, swatch: 'line', swatchToken: 'water', swatchAlpha: 0.5,
+      sub: () => 'Topographic, for context',
+      sources: () => ({
+        'topo-water': { type: 'geojson', data: `${DATA}watercourses_topo.geojson` },
+        waterbodies: { type: 'geojson', data: `${DATA}waterbodies.geojson` },
+      }),
+      layers: (t) => [
+        { id: 'waterbodies-fill', type: 'fill', source: 'waterbodies', filter: ['==', ['geometry-type'], 'Polygon'],
+          paint: { 'fill-color': t.water, 'fill-opacity': 0.22 } },
+        { id: 'waterbodies-line', type: 'line', source: 'waterbodies', filter: ['==', ['geometry-type'], 'Polygon'],
+          paint: { 'line-color': t.water, 'line-opacity': 0.6, 'line-width': 0.8 } },
+        { id: 'topo-water', type: 'line', source: 'topo-water', layout: lineCap,
+          paint: {
+            'line-color': t.water, 'line-opacity': ['case', ['==', ['get', 'hierarchy'], 'Major'], 0.55, 0.32],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, ['case', ['==', ['get', 'hierarchy'], 'Major'], 1.4, 0.6], 17, ['case', ['==', ['get', 'hierarchy'], 'Major'], 3, 1.4]],
+          } },
+        { id: 'farm-dams', type: 'circle', source: 'waterbodies', filter: ['==', ['geometry-type'], 'Point'],
+          paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 17, 6], 'circle-color': t.water, 'circle-opacity': 0.35,
+            'circle-stroke-color': t.water, 'circle-stroke-width': 1.2 } },
+      ],
+      interactive: ['farm-dams', 'waterbodies-fill', 'topo-water'],
+    },
+    {
+      id: 'wim-unmapped', group: 'Water', label: 'Unassessed drainage', defaultOn: false, swatch: 'dash', swatchToken: 'text-dim',
+      sub: () => 'WIM "unmapped": not yet assessed',
+      sources: () => ({ wim: { type: 'geojson', data: `${DATA}watercourses_wim.geojson` } }),
+      layers: (t) => [{
+        id: 'wim-unmapped', type: 'line', source: 'wim', filter: ['==', ['get', 'kind'], 'unmapped'], layout: lineCap,
+        paint: { 'line-color': t.text, 'line-opacity': 0.45, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 17, 1.4], 'line-dasharray': [1, 2.5] },
+      }],
+      interactive: ['wim-unmapped'],
+    },
+    {
+      id: 'wim-drainage', group: 'Water', label: 'Drainage features', defaultOn: true, swatch: 'line', swatchToken: 'warn',
+      sub: () => 'WIM: not a watercourse, caution only',
+      sources: () => ({}),
+      layers: (t) => [{
+        id: 'wim-drainage', type: 'line', source: 'wim', filter: ['==', ['get', 'kind'], 'drainage_feature'], layout: lineCap,
+        paint: { 'line-color': t.warn, 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 17, 2.4] },
+      }],
+      interactive: ['wim-drainage'],
+    },
+    {
+      id: 'wim', group: 'Water', label: 'Mapped watercourses', defaultOn: true, swatch: 'hatch', swatchToken: 'danger',
+      sub: () => `Regulatory (WIM) + ${values.watercourse_buffer_m} m no-go buffer`,
+      sources: () => ({ 'wim-buffer': { type: 'geojson', data: empty } }),
+      layers: (t) => [
+        { id: 'wim-buffer-fill', type: 'fill', source: 'wim-buffer', paint: { 'fill-pattern': 'hatch-danger', 'fill-opacity': 0.75 } },
+        { id: 'wim-buffer-line', type: 'line', source: 'wim-buffer', layout: lineCap,
+          paint: { 'line-color': t.danger, 'line-opacity': 0.55, 'line-width': 1, 'line-dasharray': [3, 2] } },
+        { id: 'wim-glow', type: 'line', source: 'wim', filter: ['==', ['get', 'kind'], 'watercourse'], layout: lineCap,
+          paint: { 'line-color': t.water, 'line-opacity': t.theme === 'light' ? 0 : 0.35, 'line-blur': 6,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 17, 14] } },
+        { id: 'wim-line', type: 'line', source: 'wim', filter: ['==', ['get', 'kind'], 'watercourse'], layout: lineCap,
+          paint: { 'line-color': t.water, 'line-opacity': 0.95, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.6, 17, 3.4] } },
+      ],
+      interactive: ['wim-line', 'wim-buffer-fill'],
+    },
+
+    // ------------------------------------------------------------------ land
+    {
+      id: 'parcels', group: 'Land', label: 'Property boundaries', defaultOn: true, swatch: 'line', swatchToken: 'parcel',
+      sub: () => 'Hover for lot/plan',
+      sources: () => ({ parcels: { type: 'geojson', data: `${DATA}parcels.geojson`, generateId: true } }),
+      layers: (t) => [
+        { id: 'parcels-fill', type: 'fill', source: 'parcels',
+          paint: { 'fill-color': t.text, 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.07, 0] } },
+        { id: 'parcels-line', type: 'line', source: 'parcels',
+          paint: { 'line-color': t.parcel, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 17, 1.2] } },
+      ],
+      interactive: ['parcels-fill'],
+    },
+    {
+      id: 'roads', group: 'Land', label: 'Roads', defaultOn: true, swatch: 'line', swatchToken: 'road',
+      sub: () => `${Object.values(stats?.road_km ?? {}).reduce((a, b) => a + b, 0).toFixed(0)} km in view area`,
+      sources: () => ({ roads: { type: 'geojson', data: `${DATA}roads.geojson` } }),
+      layers: (t) => {
+        const w = ['match', ['get', 'class'], 'Highway', 2.4, 'Secondary', 1.8, 'Connector', 1.5, 1.1];
+        const width = ['interpolate', ['linear'], ['zoom'], 12, ['*', w, 0.7], 17, ['*', w, 2.2]];
+        return [
+          { id: 'roads', type: 'line', source: 'roads', layout: lineCap, filter: ['!=', ['get', 'surface_type'], 'Unsealed'],
+            paint: { 'line-color': t.road, 'line-width': width } },
+          { id: 'roads-unsealed', type: 'line', source: 'roads', layout: lineCap, filter: ['==', ['get', 'surface_type'], 'Unsealed'],
+            paint: { 'line-color': t.road, 'line-width': width, 'line-dasharray': [2, 1.6], 'line-opacity': 0.85 } },
+        ];
+      },
+      interactive: ['roads', 'roads-unsealed'],
+    },
+    {
+      id: 'rail', group: 'Land', label: 'Rail', defaultOn: true, swatch: 'dash', swatchToken: 'rail',
+      sub: () => `${stats?.rail_km?.toFixed(1) ?? '–'} km · Toowoomba–Thallon line`,
+      sources: () => ({ rail: { type: 'geojson', data: `${DATA}rail.geojson` } }),
+      layers: (t) => [{
+        id: 'rail', type: 'line', source: 'rail',
+        paint: { 'line-color': t.rail, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.6, 17, 3.2], 'line-dasharray': [2.2, 1.4] },
+      }],
+      interactive: ['rail'],
+    },
+    {
+      id: 'aoi', group: 'Land', label: 'Cunningham locality', defaultOn: true, swatch: 'line', swatchToken: 'outline',
+      sub: () => (stats?.locality_ha ? `${Math.round(stats.locality_ha).toLocaleString('en-AU')} ha` : ''),
+      sources: () => ({ aoi: { type: 'geojson', data: `${DATA}aoi.geojson` } }),
+      layers: (t) => [
+        // a soft wide halo so the locality reads apart from parcel lines
+        { id: 'aoi-halo', type: 'line', source: 'aoi', layout: lineCap,
+          paint: { 'line-color': t.outline, 'line-opacity': 0.14, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 7, 17, 16], 'line-blur': 3 } },
+        { id: 'aoi-line', type: 'line', source: 'aoi', layout: lineCap,
+          paint: { 'line-color': t.outline, 'line-width': 1.6, 'line-dasharray': [5, 2.5, 1, 2.5] } },
+      ],
+    },
+  ];
+}
+
+// Map draw order, bottom to top. The wim-unmapped entry owns the shared
+// 'wim' source, so it must come before the other WIM entries.
+export const DRAW_ORDER = ['imagery', 'hillshade', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
+  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi'];
+
+// Order rows appear in the panel.
+export const GROUP_ORDER = ['Terrain', 'Water', 'Land'];
+export const ROW_ORDER = ['imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
+  'parcels', 'landuse', 'roads', 'rail', 'aoi'];
+
+// What hovering shows (short) and clicking shows (a card), per map layer.
+export function describe(layerId, props, ctx) {
+  const p = props || {};
+  const dash = (v) => (v === null || v === undefined || v === '' ? '–' : v);
+  switch (layerId) {
+    case 'parcels-fill':
+      return {
+        tip: `<b>${dash(p.lotplan)}</b>`,
+        card: { title: `Lot/plan ${dash(p.lotplan)}`, chip: ['Property boundary'],
+          rows: [['Parcel type', dash(p.parcel_typ)], ['Tenure', dash(p.tenure)]] },
+      };
+    case 'landuse-fill': {
+      const grazing = (ctx.stats?.grazing_alum_prefixes ?? []).some((g) => String(p.alum_code).startsWith(g));
+      return {
+        tip: `<b>${dash(p.tertiary)}</b>`,
+        card: { title: dash(p.tertiary), chip: grazing ? ['Grazing', 'live'] : ['Land use'],
+          rows: [['Class', dash(p.secondary)], ['ALUM code', dash(p.alum_code)], ['Mapped', dash(p.year)]],
+          note: 'Queensland Land Use Mapping Program (QLUMP). Paddocks may have changed since mapping.' },
+      };
+    }
+    case 'wim-line':
+      return {
+        tip: `<b>${dash(p.name)}</b> <span>mapped watercourse</span>`,
+        card: { title: dash(p.name), chip: ['Mapped watercourse', 'danger'],
+          rows: [['Reference', dash(p.reference)], ['Determined', dash(p.determined)]],
+          link: p.url ? [p.url, 'Determination document'] : null,
+          note: `No ponds on a mapped watercourse: that needs a licence at any size. The ${ctx.values.watercourse_buffer_m} m buffer is an unconfirmed placeholder.` },
+      };
+    case 'wim-buffer-fill':
+      return {
+        tip: `<b>No-go buffer</b> <span>${ctx.values.watercourse_buffer_m} m (placeholder)</span>`,
+        card: { title: 'Watercourse buffer', chip: ['Unconfirmed', 'warn'],
+          rows: [['Width', `${ctx.values.watercourse_buffer_m} m each side`]],
+          note: 'No official setback distance was found. Adjust it under Assumptions.' },
+      };
+    case 'wim-drainage':
+      return {
+        tip: `<b>${dash(p.name)}</b> <span>drainage feature</span>`,
+        card: { title: dash(p.name), chip: ['Drainage feature', 'warn'],
+          rows: [['Reference', dash(p.reference)], ['Determined', dash(p.determined)]],
+          link: p.url ? [p.url, 'Determination document'] : null,
+          note: 'Under the Water Act 2000 a drainage feature is not a watercourse. Shown as a caution; no buffer by default.' },
+      };
+    case 'wim-unmapped':
+      return {
+        tip: '<b>Unassessed drainage</b>',
+        card: { title: 'Unassessed drainage line', chip: ['Not assessed'],
+          rows: [],
+          note: 'A topographic drainage line that has not been assessed under the Water Act. It could turn out to be a watercourse, so treat it with caution.' },
+      };
+    case 'topo-water':
+      return {
+        tip: `<b>${dash(p.name) === '–' ? 'Unnamed watercourse' : p.name}</b> <span>${(p.perenniality || '').toLowerCase()}</span>`,
+        card: { title: p.name || 'Unnamed watercourse', chip: ['Topographic', 'water'],
+          rows: [['Flow', dash(p.perenniality)], ['Hierarchy', dash(p.hierarchy)], ['Stream order', dash(p.stream_order)]],
+          note: 'Topographic mapping for context. The regulatory layer is "Mapped watercourses".' },
+      };
+    case 'waterbodies-fill':
+    case 'farm-dams': {
+      const label = p.kind === 'farm_dam' ? 'Farm dam' : 'Reservoir';
+      return { tip: `<b>${p.name || label}</b>`, card: { title: p.name || label, chip: ['Water body', 'water'], rows: [['Type', label]] } };
+    }
+    case 'roads':
+    case 'roads-unsealed':
+      return {
+        tip: `<b>${dash(p.name)}</b> <span>${(p.class || '').toLowerCase()}</span>`,
+        card: { title: dash(p.name), chip: ['Road'], rows: [['Class', dash(p.class)], ['Surface', dash(p.surface_type)]] },
+      };
+    case 'rail':
+      return {
+        tip: `<b>${dash(p.route_name)}</b>`,
+        card: { title: dash(p.route_name), chip: ['Railway'], rows: [['Section', dash(p.section_name)], ['Status', dash(p.operational_status)]] },
+      };
+    case 'coarse-fill':
+      return {
+        tip: '<b>Coarse elevation</b> <span>no LiDAR</span>',
+        card: { title: 'Coarse elevation', chip: ['30 m data', 'warn'], rows: [],
+          note: 'No LiDAR covers this part of the area, so elevation comes from 30 m satellite data (smoothed). Contours and flow paths here are approximate.' },
+      };
+    default:
+      return null;
+  }
+}
+
+export { KIND_LABEL };
