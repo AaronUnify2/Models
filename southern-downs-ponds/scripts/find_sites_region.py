@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+import multiprocessing as mp
 import subprocess
 import sys
 import time
@@ -164,7 +165,7 @@ def main() -> None:
         tiles = tiles[:args.limit]
     print(f"  {len(tiles)} tiles of {TILE_M / 1000:g} km at {RES_M:g} m", flush=True)
     t0, done, n_cand = time.time(), 0, 0
-    with ProcessPoolExecutor(max_workers=args.workers, initializer=_init) as ex:
+    with ProcessPoolExecutor(max_workers=args.workers, initializer=_init, mp_context=mp.get_context("spawn")) as ex:
         futs = {ex.submit(run_tile, t): t for t in tiles}
         for fu in as_completed(futs):
             try:

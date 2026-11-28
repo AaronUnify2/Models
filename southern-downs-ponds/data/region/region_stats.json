@@ -1,0 +1,73 @@
+{
+ "council": {
+  "name": "Southern Downs Regional",
+  "area_km2": 7089
+ },
+ "abs_2020_21": {
+  "grazing_land_ha": 324459,
+  "hay_production_t": 21665,
+  "cattle_total": 76660,
+  "cattle_dairy": 6430,
+  "cattle_meat": 70230,
+  "source": "ABS Agricultural Commodities, Australia, 2020-21 (LGA data cube)",
+  "url": "https://www.abs.gov.au/statistics/industry/agriculture/agricultural-commodities-australia/2020-21/AGCDCLGA202021.xlsx"
+ },
+ "abs_2015_16": {
+  "cattle_total": 81937,
+  "cattle_dairy": 8568,
+  "cattle_meat": 73369,
+  "source": "ABS Agricultural Commodities, Australia, 2015-16 (LGA data, csv)",
+  "url": "https://www.abs.gov.au/AUSSTATS/subscriber.nsf/log?openagent&7121do011_201516.csv&7121.0&Data%20Cubes&A021AC4C9395F561CA2583350013B803&0&2015-16&30.10.2018&Previous"
+ },
+ "grazing_qlump": {
+  "ha": 513729,
+  "alum_prefixes": [
+   "2.1",
+   "3.2",
+   "4.2"
+  ],
+  "mapping_years": [
+   2012,
+   2013
+  ],
+  "source": "Queensland Land Use \u2013 Current (QLUMP), layer 0",
+  "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandUse/MapServer/0"
+ },
+ "climate_points": {
+  "warwick": {
+   "name": "Warwick",
+   "lat": -28.2,
+   "lon": 152.05,
+   "file": "climate_warwick.json",
+   "median_annual_rain_mm": 594
+  },
+  "stanthorpe": {
+   "name": "Stanthorpe",
+   "lat": -28.65,
+   "lon": 151.95,
+   "file": "climate_stanthorpe.json",
+   "median_annual_rain_mm": 767
+  },
+  "killarney": {
+   "name": "Killarney",
+   "lat": -28.35,
+   "lon": 152.3,
+   "file": "climate_killarney.json",
+   "median_annual_rain_mm": 686
+  },
+  "allora": {
+   "name": "Allora",
+   "lat": -28.05,
+   "lon": 152.0,
+   "file": "climate_allora.json",
+   "median_annual_rain_mm": 623
+  },
+  "cunningham": {
+   "name": "Cunningham",
+   "lat": -28.15,
+   "lon": 151.8,
+   "file": "../climate_silo.json",
+   "median_annual_rain_mm": 597
+  }
+ }
+}
