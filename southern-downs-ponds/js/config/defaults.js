@@ -60,8 +60,9 @@ export const DISPLAY = {
       },
     },
     // SPEC §5A.4: desaturated to ~30% and darkened so the data glows
-    dark: { saturation: -0.7, brightnessMax: 0.55, contrast: 0.05 },
-    light: { saturation: -0.45, brightnessMax: 0.95, contrast: 0 },
+    dark: { saturation: -0.7, brightnessMin: 0, brightnessMax: 0.55, contrast: 0.05 },
+    // light: a brightness floor keeps panel text readable over deep shadow
+    light: { saturation: -0.45, brightnessMin: 0.12, brightnessMax: 0.95, contrast: 0 },
   },
   contours: {
     oneMetreMinZoom: 14, // 1 m contours take over from 5 m at this zoom

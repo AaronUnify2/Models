@@ -38,7 +38,7 @@ function landuseColorExpr(t, classes, prop) {
 const KIND_LABEL = { watercourse: 'Mapped watercourse', drainage_feature: 'Drainage feature', unmapped: 'Unassessed drainage' };
 
 export function buildRegistry(ctx) {
-  const { terrain, stats, values } = ctx;
+  const { terrain, stats } = ctx; // ctx.values changes: always read it live
   const classes = landuseClasses(stats?.grazing_alum_prefixes);
   const lineCap = { 'line-cap': 'round', 'line-join': 'round' };
 
@@ -56,7 +56,7 @@ export function buildRegistry(ctx) {
         return {
           id: `imagery-${k}`, type: 'raster', source: `imagery-${k}`,
           layout: { visibility: k === (ctx.imagery || DISPLAY.imagery.default) ? 'visible' : 'none' },
-          paint: { 'raster-saturation': p.saturation, 'raster-brightness-max': p.brightnessMax, 'raster-contrast': p.contrast, 'raster-fade-duration': 250 },
+          paint: { 'raster-saturation': p.saturation, 'raster-brightness-min': p.brightnessMin, 'raster-brightness-max': p.brightnessMax, 'raster-contrast': p.contrast, 'raster-fade-duration': 250 },
         };
       }),
       opacityProps: { raster: 'raster-opacity' },
@@ -168,7 +168,7 @@ export function buildRegistry(ctx) {
     },
     {
       id: 'wim', group: 'Water', label: 'Mapped watercourses', defaultOn: true, swatch: 'hatch', swatchToken: 'danger',
-      sub: () => `Regulatory (WIM) + ${values.watercourse_buffer_m} m no-go buffer`,
+      sub: () => `Regulatory (WIM) + ${ctx.values.watercourse_buffer_m} m no-go buffer`,
       sources: () => ({ 'wim-buffer': { type: 'geojson', data: empty } }),
       layers: (t) => [
         { id: 'wim-buffer-fill', type: 'fill', source: 'wim-buffer', paint: { 'fill-pattern': 'hatch-danger', 'fill-opacity': 0.75 } },

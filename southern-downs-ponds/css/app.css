@@ -4,18 +4,18 @@
 
 :root {
   --bg: #0d1110;
-  --panel: rgba(18, 24, 22, 0.72);
+  --panel: rgba(18, 24, 22, 0.76); /* spec 0.72, raised for AA contrast over bright imagery */
   --panel-solid: #141a18;
   --panel-border: rgba(255, 255, 255, 0.08);
   --panel-hover: rgba(255, 255, 255, 0.05);
   --text: #e8ece9;
-  --text-dim: #8d9a94;
+  --text-dim: #929f99; /* spec #8d9a94, lifted for AA */
   --water: #4fd1e8;
   --soil-dry: #b8833f;
   --soil-mid: #8a9a3c;
   --soil-live: #3fbf6a;
   --warn: #f2b84b;
-  --danger: #e5604f;
+  --danger: #ea7e70; /* spec #e5604f, lifted for AA as text */
   --contour: rgba(220, 230, 225, 0.22);
   --contour-index: rgba(220, 230, 225, 0.4);
 
@@ -48,18 +48,18 @@
 
 [data-theme='light'] {
   --bg: #e9ede9;
-  --panel: rgba(250, 252, 250, 0.8);
+  --panel: rgba(250, 252, 250, 0.88);
   --panel-solid: #f7f9f7;
   --panel-border: rgba(10, 30, 20, 0.1);
   --panel-hover: rgba(10, 30, 20, 0.05);
   --text: #15201b;
   --text-dim: #4f5d56;
-  --water: #0b7f96;
-  --soil-dry: #8c5d22;
-  --soil-mid: #5e6c1c;
-  --soil-live: #1e7d43;
-  --warn: #946200;
-  --danger: #b8382a;
+  --water: #096b7e;
+  --soil-dry: #865921;
+  --soil-mid: #5a681b;
+  --soil-live: #1b713c;
+  --warn: #875a00;
+  --danger: #b23629;
   --contour: rgba(20, 35, 28, 0.28);
   --contour-index: rgba(20, 35, 28, 0.5);
   --road: rgba(255, 255, 255, 0.9);
