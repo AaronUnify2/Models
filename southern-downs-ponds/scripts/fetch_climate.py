@@ -40,29 +40,24 @@ def snap(v: float, step: float = 0.05) -> float:
     return round(round(v / step) * step, 2)
 
 
-def main() -> None:
-    p = c.arg_parser(__doc__)
-    p.add_argument("--start", default="19900101")
-    p.add_argument("--lat", type=float)
-    p.add_argument("--lon", type=float)
-    args = p.parse_args()
-
+def silo_email() -> str:
     local = c.PROJECT_DIR / "config.local.json"
     email = json.loads(local.read_text()).get("silo_username_email", "") if local.exists() else ""
     if "@" not in email:
         raise SystemExit("Set silo_username_email in config.local.json (gitignored); SILO needs it as the username.")
+    return email
 
-    if args.lat is None or args.lon is None:
-        aoi = json.loads((c.DATA_DIR / "aoi.json").read_text())
-        lon, lat = aoi["centre"]
-    else:
-        lat, lon = args.lat, args.lon
+
+def fetch_silo(lat: float, lon: float, start: str = "19900101"):
+    """Daily SILO DataDrill series at the grid point nearest (lat, lon).
+    Returns (record for JSON, list of ISO dates, {short name: values})."""
+    email = silo_email()
     lat, lon = snap(lat), snap(lon)
     finish = (dt.date.today() - dt.timedelta(days=1)).strftime("%Y%m%d")
 
-    print(f"  requesting SILO DataDrill at {lat}, {lon}, {args.start}–{finish} ...", flush=True)
+    print(f"  requesting SILO DataDrill at {lat}, {lon}, {start}–{finish} ...", flush=True)
     r = c.get(SILO, {
-        "lat": lat, "lon": lon, "start": args.start, "finish": finish, "format": "csv",
+        "lat": lat, "lon": lon, "start": start, "finish": finish, "format": "csv",
         "comment": "".join(VARIABLES), "username": email, "password": "apirequest",
     }, timeout=300)
     text = r.text
@@ -105,7 +100,24 @@ def main() -> None:
     text_out = json.dumps(out, separators=(",", ":"))
     if "@" in text_out:
         raise RuntimeError("refusing to write climate data containing '@' (possible email)")
-    (c.DATA_DIR / "climate_silo.json").write_text(text_out)
+    return out, dates, series
+
+
+def main() -> None:
+    p = c.arg_parser(__doc__)
+    p.add_argument("--start", default="19900101")
+    p.add_argument("--lat", type=float)
+    p.add_argument("--lon", type=float)
+    args = p.parse_args()
+
+    if args.lat is None or args.lon is None:
+        aoi = json.loads((c.DATA_DIR / "aoi.json").read_text())
+        lon, lat = aoi["centre"]
+    else:
+        lat, lon = args.lat, args.lon
+    out, dates, series = fetch_silo(lat, lon, args.start)
+    lat, lon = out["lat"], out["lon"]
+    (c.DATA_DIR / "climate_silo.json").write_text(json.dumps(out, separators=(",", ":")))
 
     # annual summary (complete calendar years only)
     years = {}

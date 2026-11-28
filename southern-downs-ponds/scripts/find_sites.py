@@ -161,16 +161,6 @@ def thin_by_block(eligible: np.ndarray, acc: np.ndarray, block: int) -> np.ndarr
 
 # ---------------------------------------------------------------- inputs
 
-def load_lines(name, to_mga, kinds=None):
-    fc = json.loads((c.DATA_DIR / name).read_text())
-    out = []
-    for f in fc["features"]:
-        if kinds and f["properties"].get("kind") not in kinds:
-            continue
-        out.append((shp_transform(to_mga, shape(f["geometry"])), f["properties"]))
-    return out
-
-
 def warp_overlay(rgba: np.ndarray, src_transform, src_crs, res_m: float):
     """Warp an RGBA raster to Web Mercator; return array and lon/lat corners."""
     from rasterio.warp import Resampling, calculate_default_transform, reproject
@@ -250,29 +240,29 @@ def export_flow_grid(fdir, sealed, gravel, rail, valid, T, shp):
                     notes="One byte per 2 m cell: flow direction (low 4 bits) and surface type (high bits).")
 
 
-# ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- the pipeline
 
-def main() -> None:
-    p = c.arg_parser(__doc__)
-    p.add_argument("--dem", default=str(c.RAW_DIR / "dem_2m.tif"))
-    p.add_argument("--mask", default=str(c.RAW_DIR / "lidar_mask_2m.tif"))
-    args = p.parse_args()
-    A = c.load_assumptions()
-    bbox = c.resolve_bbox(args.bbox)
+def load_vectors(folder, to_mga) -> dict:
+    """Vector inputs in MGA, as lists of (geometry, properties)."""
+    def load(name):
+        fc = json.loads((folder / name).read_text())
+        return [(shp_transform(to_mga, shape(f["geometry"])), f["properties"]) for f in fc["features"]]
+    names = {"roads": "roads.geojson", "rail": "rail.geojson", "wim": "watercourses_wim.geojson",
+             "topo": "watercourses_topo.geojson", "parcels": "parcels.geojson", "waterbodies": "waterbodies.geojson",
+             "landuse": "landuse.geojson"}
+    return {k: load(v) for k, v in names.items()}
 
-    with rasterio.open(args.dem) as src:
-        dem = src.read(1).astype("float64")
-        T, crs, res = src.transform, src.crs, src.res[0]
-        valid = dem > (src.nodata or -9999) / 2
-    with rasterio.open(args.mask) as m:
-        lidar = m.read(1).astype(bool)
+
+def analyse(dem, valid, lidar, T, res, vec, A, grazing_prefixes, *, keep_mask, keep_point, keep_lonlat, log=print):
+    """The site-finder on one elevation grid (SPEC §6). Returns candidate
+    features, drainage-point features and the arrays the overlays need.
+
+    keep_mask: cells that may hold candidates; keep_point(x, y) for drainage
+    points (MGA); keep_lonlat(lon, lat) final check on candidates."""
     shp = dem.shape
-    to_mga = Transformer.from_crs(c.WEB_CRS, c.WORK_CRS, always_xy=True).transform
     to_ll = Transformer.from_crs(c.WORK_CRS, c.WEB_CRS, always_xy=True).transform
-    print(f"  DEM {shp[1]}x{shp[0]} at {res:g} m")
-
     # --- surfaces -------------------------------------------------------
-    roads = load_lines("roads.geojson", to_mga)
+    roads = vec["roads"]
     sealed_geoms, gravel_geoms = [], []
     for g, pr in roads:
         if pr.get("surface_type") == "Unsealed":
@@ -280,7 +270,7 @@ def main() -> None:
         else:
             extra = 1.5 if pr.get("class") == "Highway" else 0
             sealed_geoms.append(g.buffer((A["road_width_sealed_m"] + extra) / 2, cap_style=2))
-    rail_geoms = [g.buffer(A["rail_corridor_m"] / 2, cap_style=2) for g, _ in load_lines("rail.geojson", to_mga)]
+    rail_geoms = [g.buffer(A["rail_corridor_m"] / 2, cap_style=2) for g, _ in vec["rail"]]
     sealed = rasterize(sealed_geoms, shp, T, all_touched=True).astype(bool)
     gravel = rasterize(gravel_geoms, shp, T, all_touched=True).astype(bool) & ~sealed
     rail = rasterize(rail_geoms, shp, T, all_touched=True).astype(bool) & ~sealed & ~gravel
@@ -288,32 +278,31 @@ def main() -> None:
     dist_surface = distance_to(surface, res)
 
     # --- lines -----------------------------------------------------------
-    wim = load_lines("watercourses_wim.geojson", to_mga)
+    wim = vec["wim"]
     raster_lines = lambda gs: rasterize(gs, shp, T, all_touched=True).astype(bool)
     wim_wc = raster_lines([g for g, pr in wim if pr["kind"] == "watercourse"])
     wim_df = raster_lines([g for g, pr in wim if pr["kind"] == "drainage_feature"])
     wim_un = raster_lines([g for g, pr in wim if pr["kind"] == "unmapped"])
-    topo = raster_lines([g for g, _ in load_lines("watercourses_topo.geojson", to_mga)])
+    topo = raster_lines([g for g, _ in vec["topo"]])
 
     # --- 1. burn mapped lines through embankments ---------------------------
     burn = (topo | wim_wc | wim_df) & (dist_surface <= BURN_NEAR_SURFACE_M)
     dem_c = condition_dem(np.where(valid, dem, np.nanmax(dem[valid])), burn)
-    print(f"  burned {int(burn.sum())} cells where mapped drainage meets roads/rail")
+    log(f"  burned {int(burn.sum())} cells where mapped drainage meets roads/rail")
 
     # --- 2–3. flow and surface accumulation ---------------------------------
     cell_m2 = res * res
     fdir, acc, wacc = flow(dem_c, T, {"sealed": sealed, "gravel": gravel, "rail": rail})
     catch = acc * cell_m2
-    print(f"  flow done; largest catchment in grid {catch.max() / 1e4:.0f} ha")
+    log(f"  flow done; largest catchment in grid {catch.max() / 1e4:.0f} ha")
 
     # --- 4. drainage points + traces ----------------------------------------
     stream = catch >= A["drain_point_min_catchment_ha"] * 1e4
     dps = merge_points(drain_points(stream, surface, acc), acc, A["drain_point_merge_m"] / res)
-    box_mga = shp_transform(to_mga, c.bbox_polygon(bbox))
     drain_feats, along = [], {}
     for i, (r, c_) in enumerate(dps):
         x, y = T * (c_ + 0.5, r + 0.5)
-        if not box_mga.contains(Point(x, y)):
+        if not keep_point(x, y):
             continue
         kind = "rail" if rail[r, c_] else ("gravel road" if gravel[r, c_] else "road")
         lon, lat = to_ll(x, y)
@@ -323,41 +312,31 @@ def main() -> None:
         for rr, cc, d in trace(fdir, r, c_, res):
             if d < along.get((rr, cc), (np.inf,))[0]:
                 along[(rr, cc)] = (d, len(drain_feats) - 1)
-    print(f"  drainage points: {len(drain_feats)}")
+    log(f"  drainage points: {len(drain_feats)}")
 
     # --- 5. exclusions and factors --------------------------------------------
-    parcels = json.loads((c.DATA_DIR / "parcels.geojson").read_text())["features"]
-    reserve_geoms = [shp_transform(to_mga, shape(f["geometry"])) for f in parcels
-                     if f["properties"].get("parcel_typ") in ("Road Type Parcel", "Watercourse")]
+    reserve_geoms = [g for g, pr in vec["parcels"] if pr.get("parcel_typ") in ("Road Type Parcel", "Watercourse")]
     lot_geoms, lot_ids = [], []
-    for i, f in enumerate(parcels):
-        if f["properties"].get("parcel_typ") == "Lot Type Parcel":
-            lot_geoms.append(shp_transform(to_mga, shape(f["geometry"])))
+    for i, (g, pr) in enumerate(vec["parcels"]):
+        if pr.get("parcel_typ") == "Lot Type Parcel":
+            lot_geoms.append(g)
             lot_ids.append(i + 1)
     reserve = rasterize(reserve_geoms, shp, T).astype(bool)
     # road reserve for the pond-footprint setback: road-type parcels, road
     # surfaces, and the rail corridor (corridor parcels aren't identified in
     # the cadastre data, so the rail line is widened to a typical reserve)
-    road_parcels = [shp_transform(to_mga, shape(f["geometry"])) for f in parcels
-                    if f["properties"].get("parcel_typ") == "Road Type Parcel"]
-    rail_reserve = rasterize([g.buffer(A["rail_reserve_width_m"] / 2, cap_style=2) for g, _ in load_lines("rail.geojson", to_mga)],
+    road_parcels = [g for g, pr in vec["parcels"] if pr.get("parcel_typ") == "Road Type Parcel"]
+    rail_reserve = rasterize([g.buffer(A["rail_reserve_width_m"] / 2, cap_style=2) for g, _ in vec["rail"]],
                              shp, T, all_touched=True).astype(bool)
     road_reserve = rasterize(road_parcels, shp, T).astype(bool) | surface | rail_reserve
     dist_reserve = distance_to(road_reserve, res)
     parcel_r = rasterize(lot_geoms, shp, T, values=lot_ids, dtype="int32")
 
-    wb = json.loads((c.DATA_DIR / "waterbodies.geojson").read_text())["features"]
-    wb_geoms = []
-    for f in wb:
-        g = shp_transform(to_mga, shape(f["geometry"]))
-        wb_geoms.append(g.buffer(FARM_DAM_RADIUS_M) if g.geom_type == "Point" else g)
+    wb_geoms = [g.buffer(FARM_DAM_RADIUS_M) if g.geom_type == "Point" else g for g, _ in vec["waterbodies"]]
     waterbody = rasterize(wb_geoms, shp, T, all_touched=True).astype(bool)
 
-    lu = json.loads((c.DATA_DIR / "landuse.geojson").read_text())["features"]
-    lu_r = rasterize([shp_transform(to_mga, shape(f["geometry"])) for f in lu], shp, T,
-                     values=list(range(1, len(lu) + 1)), dtype="int32")
-    stats = json.loads((c.DATA_DIR / "stats.json").read_text())
-    grazing_prefixes = stats["grazing_alum_prefixes"]
+    lu = vec["landuse"]
+    lu_r = rasterize([g for g, _ in lu], shp, T, values=list(range(1, len(lu) + 1)), dtype="int32")
 
     dist_wc = distance_to(wim_wc, res)
     dist_df = distance_to(wim_df, res)
@@ -369,13 +348,7 @@ def main() -> None:
     eligible = (valid & (catch >= A["candidate_min_catchment_ha"] * 1e4) & (catch <= A["candidate_max_catchment_ha"] * 1e4)
                 & ~surface & ~reserve & ~waterbody & (dist_wc > ON_WATERCOURSE_M)
                 & (dist_surface <= LIVE_MAX_ROAD_M) & (slope <= LIVE_MAX_SLOPE_PCT))
-    # inside the area box
-    rows, cols = np.indices(shp)
-    xs, ys = T * (cols + 0.5, rows + 0.5)
-    inbox = (xs >= box_mga.bounds[0]) & (xs <= box_mga.bounds[2]) & (ys >= box_mga.bounds[1]) & (ys <= box_mga.bounds[3])
-    eligible &= inbox
-    del rows, cols, xs, ys
-
+    eligible &= keep_mask
     picked = {tuple(x) for x in thin_by_block(eligible, acc, max(1, round(A["candidate_spacing_m"] / res)))}
     for (rr, cc), (d, _) in along.items():  # make sure sites below drain points are offered
         if eligible[rr, cc] and d >= TRACE_STEP_M * 0.8 and abs(d / TRACE_STEP_M - round(d / TRACE_STEP_M)) < 0.15:
@@ -385,10 +358,10 @@ def main() -> None:
     for rr, cc in sorted(picked):
         x, y = T * (cc + 0.5, rr + 0.5)
         lon, lat = to_ll(x, y)
-        if not (bbox[0] <= lon <= bbox[2] and bbox[1] <= lat <= bbox[3]):
-            continue  # the projected envelope is a little larger than the box
+        if not keep_lonlat(lon, lat):
+            continue  # e.g. the projected envelope is a little larger than the box
         li = int(lu_r[rr, cc]) - 1
-        lup = lu[li]["properties"] if li >= 0 else {}
+        lup = lu[li][1] if li >= 0 else {}
         alum = lup.get("alum_code") or ""
         pid = int(parcel_r[rr, cc]) - 1
         d_drain = along.get((rr, cc))
@@ -413,6 +386,44 @@ def main() -> None:
         }, "geometry": {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]}})
     for i, f in enumerate(feats):
         f["properties"] = {"id": i, **f["properties"]}
+    arrays = {"catch": catch, "fdir": fdir, "sealed": sealed, "gravel": gravel, "rail": rail}
+    return feats, drain_feats, arrays
+
+
+
+# ---------------------------------------------------------------- main
+
+def main() -> None:
+    p = c.arg_parser(__doc__)
+    p.add_argument("--dem", default=str(c.RAW_DIR / "dem_2m.tif"))
+    p.add_argument("--mask", default=str(c.RAW_DIR / "lidar_mask_2m.tif"))
+    args = p.parse_args()
+    A = c.load_assumptions()
+    bbox = c.resolve_bbox(args.bbox)
+
+    with rasterio.open(args.dem) as src:
+        dem = src.read(1).astype("float64")
+        T, crs, res = src.transform, src.crs, src.res[0]
+        valid = dem > (src.nodata or -9999) / 2
+    with rasterio.open(args.mask) as m:
+        lidar = m.read(1).astype(bool)
+    shp = dem.shape
+    to_mga = Transformer.from_crs(c.WEB_CRS, c.WORK_CRS, always_xy=True).transform
+    to_ll = Transformer.from_crs(c.WORK_CRS, c.WEB_CRS, always_xy=True).transform
+    print(f"  DEM {shp[1]}x{shp[0]} at {res:g} m")
+
+    vec = load_vectors(c.DATA_DIR, to_mga)
+    stats = json.loads((c.DATA_DIR / "stats.json").read_text())
+    box_mga = shp_transform(to_mga, c.bbox_polygon(bbox))
+    rows, cols = np.indices(shp)
+    xs, ys = T * (cols + 0.5, rows + 0.5)
+    inbox = (xs >= box_mga.bounds[0]) & (xs <= box_mga.bounds[2]) & (ys >= box_mga.bounds[1]) & (ys <= box_mga.bounds[3])
+    del rows, cols, xs, ys
+    feats, drain_feats, arr = analyse(
+        dem, valid, lidar, T, res, vec, A, stats["grazing_alum_prefixes"], keep_mask=inbox,
+        keep_point=lambda x, y: box_mga.contains(Point(x, y)),
+        keep_lonlat=lambda lon, lat: bbox[0] <= lon <= bbox[2] and bbox[1] <= lat <= bbox[3])
+    catch, fdir, sealed, gravel, rail = arr["catch"], arr["fdir"], arr["sealed"], arr["gravel"], arr["rail"]
 
     size = c.write_geojson(c.DATA_DIR / "candidates.geojson", feats)
     c.report("candidates.geojson", len(feats), size)

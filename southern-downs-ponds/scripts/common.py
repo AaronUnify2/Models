@@ -106,7 +106,7 @@ def get(url: str, params: dict | None = None, *, retries: int = 4, timeout: int 
 
 
 def arcgis_query(layer_url: str, bbox, out_fields: Iterable[str], *, where: str = "1=1",
-                 page_size: int = 1000) -> list[dict]:
+                 page_size: int = 1000, extra: dict | None = None) -> list[dict]:
     """Query an ArcGIS MapServer layer by envelope; return GeoJSON features (WGS84).
 
     Pages through results with resultOffset, because these services cap a
@@ -127,6 +127,7 @@ def arcgis_query(layer_url: str, bbox, out_fields: Iterable[str], *, where: str 
             "resultOffset": offset,
             "resultRecordCount": page_size,
             "f": "geojson",
+            **(extra or {}),
         }
         data = get(f"{layer_url}/query", params).json()
         if "error" in data:
