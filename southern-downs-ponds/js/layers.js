@@ -99,6 +99,20 @@ export function buildRegistry(ctx) {
       opacityProps: { raster: 'raster-opacity' },
     },
 
+    // ------------------------------------------------------------------ your design
+    {
+      id: 'design', group: 'Site-finder', label: 'Pond and irrigated area', defaultOn: true, swatch: 'line', swatchToken: 'soil-live',
+      sub: () => (ctx.hasPond ? 'Drag the green circle to move the paddock' : 'Place a pond to see it here'),
+      sources: () => ({ pond: { type: 'geojson', data: empty }, irrigated: { type: 'geojson', data: empty }, 'pond-pipe': { type: 'geojson', data: empty } }),
+      layers: (t) => [
+        { id: 'irrigated-fill', type: 'fill', source: 'irrigated', paint: { 'fill-color': t.soilLive, 'fill-opacity': 0.16 } },
+        { id: 'irrigated-line', type: 'line', source: 'irrigated', paint: { 'line-color': t.soilLive, 'line-width': 2, 'line-opacity': 0.9 } },
+        { id: 'pond-pipe', type: 'line', source: 'pond-pipe', paint: { 'line-color': t.water, 'line-width': 1.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.8 } },
+        { id: 'pond-fill', type: 'fill', source: 'pond', paint: { 'fill-color': t.water, 'fill-opacity': 0.55 } },
+        { id: 'pond-line', type: 'line', source: 'pond', paint: { 'line-color': t.water, 'line-width': 2 } },
+      ],
+    },
+
     // ------------------------------------------------------------------ terrain
     {
       id: 'imagery', group: 'Terrain', label: 'Satellite imagery', defaultOn: true,
@@ -301,11 +315,11 @@ export function buildRegistry(ctx) {
 // Map draw order, bottom to top. The wim-unmapped entry owns the shared
 // 'wim' source, so it must come before the other WIM entries.
 export const DRAW_ORDER = ['imagery', 'hillshade', 'flowacc', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
-  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites'];
+  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites', 'design'];
 
 // Order rows appear in the panel.
 export const GROUP_ORDER = ['Site-finder', 'Terrain', 'Water', 'Land'];
-export const ROW_ORDER = ['sites', 'drain-points', 'flowacc', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
+export const ROW_ORDER = ['design', 'sites', 'drain-points', 'flowacc', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
   'parcels', 'landuse', 'roads', 'rail', 'aoi'];
 
 // What hovering shows (short) and clicking shows (a card), per map layer.

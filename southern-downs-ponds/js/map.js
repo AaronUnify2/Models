@@ -191,7 +191,7 @@ export function setTerrain3D(map, on, tok) {
 
 // ------------------------------------------------------------------ hover + click
 
-export function wireInteraction(map, { tooltip, getCtx, onPick, onSite }) {
+export function wireInteraction(map, { tooltip, getCtx, onPick, onSite, getPlaceHandler }) {
   let hovered = null; // { source, id }
   const pickable = () => PICK_PRIORITY.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
 
@@ -228,11 +228,13 @@ export function wireInteraction(map, { tooltip, getCtx, onPick, onSite }) {
     } else {
       tooltip.classList.remove('is-on');
     }
-    map.getCanvas().style.cursor = top ? 'pointer' : '';
+    map.getCanvas().style.cursor = getPlaceHandler?.() ? 'crosshair' : (top ? 'pointer' : '');
   });
   map.on('mouseout', () => { tooltip.classList.remove('is-on'); setHover(null); });
 
   map.on('click', (e) => {
+    const place = getPlaceHandler?.();
+    if (place) { place(e.lngLat); return; }
     const feats = pick(e.point, 6);
     const site = feats.find((f) => f.layer.id.startsWith('sites-'));
     if (site && onSite) { onSite(site.properties.id); return; }
@@ -285,6 +287,100 @@ export function startPulse(map) {
 export function setSelectedParcel(map, id, prev) {
   if (prev != null) map.setFeatureState({ source: 'parcels', id: prev }, { selected: false });
   if (id != null) map.setFeatureState({ source: 'parcels', id }, { selected: true });
+}
+
+// ------------------------------------------------------------------ pond and irrigated area
+
+const M_PER_DEG_LAT = 110540;
+const mPerDegLon = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
+export function offsetLngLat([lng, lat], dx, dy) {
+  return [lng + dx / mPerDegLon(lat), lat + dy / M_PER_DEG_LAT];
+}
+
+export function pondFeatures(pond, geometry, areaHa) {
+  const c = [pond.lng, pond.lat];
+  const hl = geometry.L / 2, hw = geometry.W / 2;
+  const rect = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([dx, dy]) => offsetLngLat(c, dx, dy));
+  const r = Math.sqrt((areaHa * 1e4) / Math.PI);
+  const ic = pond.irr || offsetLngLat(c, hl + r + 15, 0);
+  const ring = Array.from({ length: 65 }, (_, k) => {
+    const t = (2 * Math.PI * k) / 64;
+    return offsetLngLat(ic, r * Math.cos(t), r * Math.sin(t));
+  });
+  return {
+    pond: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [rect] } }] },
+    irrigated: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }] },
+    pipe: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [c, ic] } }] },
+    irrCentre: ic,
+  };
+}
+
+const EMPTY_FC = { type: 'FeatureCollection', features: [] };
+export function setPondOnMap(map, pond, geometry, areaHa) {
+  if (!pond) {
+    for (const id of ['pond', 'irrigated', 'pond-pipe']) map.getSource(id)?.setData(EMPTY_FC);
+    return null;
+  }
+  const f = pondFeatures(pond, geometry, areaHa);
+  map.getSource('pond')?.setData(f.pond);
+  map.getSource('irrigated')?.setData(f.irrigated);
+  map.getSource('pond-pipe')?.setData(f.pipe);
+  return f.irrCentre;
+}
+
+// Drag the irrigated circle (SPEC §5: "can be dragged").
+export function enableIrrigatedDrag(map, { onDrag, onDrop }) {
+  let dragging = false;
+  map.on('mousedown', 'irrigated-fill', (e) => {
+    e.preventDefault();
+    dragging = true;
+    map.dragPan.disable();
+    map.getCanvas().style.cursor = 'grabbing';
+  });
+  map.on('mousemove', (e) => { if (dragging) onDrag([e.lngLat.lng, e.lngLat.lat]); });
+  map.on('mouseup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    map.dragPan.enable();
+    map.getCanvas().style.cursor = '';
+    onDrop([e.lngLat.lng, e.lngLat.lat]);
+  });
+}
+
+// Distance (m) from a point to the nearest mapped (WIM) watercourse line.
+export async function distanceToWatercourse([lng, lat]) {
+  if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
+  const kx = mPerDegLon(lat), ky = M_PER_DEG_LAT;
+  let best = Infinity;
+  for (const f of wimCache.features) {
+    if (f.properties.kind !== 'watercourse') continue;
+    const lines = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const line of lines) {
+      for (let k = 1; k < line.length; k++) {
+        const ax = (line[k - 1][0] - lng) * kx, ay = (line[k - 1][1] - lat) * ky;
+        const bx = (line[k][0] - lng) * kx, by = (line[k][1] - lat) * ky;
+        const dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+      }
+    }
+  }
+  return best;
+}
+
+// Small status badge on the pond for the selected day (SPEC §5).
+let badge = null;
+export function updatePondBadge(map, pond, d) {
+  if (!pond) { badge?.remove(); badge = null; return; }
+  if (!badge) {
+    const el = document.createElement('div');
+    el.className = 'pond-badge';
+    badge = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -26] }).setLngLat([pond.lng, pond.lat]).addTo(map);
+  }
+  badge.setLngLat([pond.lng, pond.lat]);
+  if (!d) return;
+  const state = ['green', 'stressed', 'dormant', 'frost'][d.state];
+  badge.getElement().innerHTML = `<span class="pond-badge__w">Pond ${Math.round(d.pondFrac * 100)}%</span><span>Tank ${Math.round(d.tankFrac * 100)}%</span><span class="pond-badge__s" data-s="${state}">${state}</span>`;
 }
 
 export { maplibregl };

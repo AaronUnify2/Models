@@ -148,8 +148,8 @@ const EMPTY = `
   <div class="empty">
     <svg class="empty__icon" aria-hidden="true"><use href="#i-pond"/></svg>
     <h3>No ponds yet.</h3>
-    <p>Click a glowing site to see why it scored as it did. Numbered sites are the current top five.</p>
-    <p>Tune the site-finder in the left panel, or click a creek, road or paddock to see what it is.</p>
+    <p>Click a glowing site and choose <strong>Place pond here</strong>, or use the place-pond tool on the map and click anywhere.</p>
+    <p>Numbered sites are the current top five. Click a creek, road or paddock to see what it is.</p>
   </div>`;
 
 export function renderInspector(el, cards, onClear, onAction) {
@@ -269,7 +269,7 @@ export function updateSiteFinderSummary(result, settings, selectedParcel) {
 
 // ------------------------------------------------------------------ site breakdown card
 
-export function renderSiteCard(el, site, v, { onClear }) {
+export function renderSiteCard(el, site, v, { onClear, onPlace }) {
   const p = site.props;
   const mix = catchmentMix(p);
   const ha = (m2) => (m2 / 1e4).toFixed(m2 < 1e4 ? 2 : 1);
@@ -303,10 +303,11 @@ export function renderSiteCard(el, site, v, { onClear }) {
     ${warnings.map(([t, tone]) => `<span class="chip chip--${tone}">${esc(t)}</span>`).join(' ')}
     <div class="factors">${bars}</div>
     <dl>${rows.map(([k, val]) => `<dt>${esc(k)}</dt><dd class="num">${esc(val)}</dd>`).join('')}</dl>
-    <p style="margin:14px 0 0"><button class="btn" type="button" disabled aria-describedby="place-note">Place pond here</button></p>
-    <p class="note" id="place-note">The pond designer arrives in Stage 3. Yields here are yearly screening estimates; Stage 3 simulates each day of the climate record.</p>
+    <p style="margin:14px 0 0"><button class="btn btn--primary" type="button" data-place aria-describedby="place-note">Place pond here</button></p>
+    <p class="note" id="place-note">Yields here are yearly screening estimates. Placing a pond simulates every day of the climate record.</p>
   </article>`;
   el.querySelector('[data-clear]').addEventListener('click', onClear);
+  el.querySelector('[data-place]').addEventListener('click', () => onPlace?.(site));
 }
 
 // ------------------------------------------------------------------ rules + sources

@@ -69,11 +69,28 @@ async function openPage(browser, contextOpts) {
   await page.waitForTimeout(500);
   check(await page.$('.site-card') !== null, 'clicking a top site opens its breakdown', failures);
 
+  // Stage 3: place a pond from the site card, then check results respond to inputs
+  await page.click('.site-card [data-place]');
+  await page.waitForSelector('.designer .results', { timeout: 15000 });
+  await page.waitForTimeout(800);
+  check(await page.$('.designer .badge') !== null, 'placing a pond shows the results card', failures);
+  const before = await page.textContent('[data-results]');
+  await page.$eval('#d-tank_kL', (el) => { el.value = 150; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(600);
+  const after = await page.textContent('[data-results]');
+  check(before !== after, 'changing the tank re-runs the simulation', failures);
+  const charts = await page.$$eval('.designer .chart', (els) => els.length);
+  check(charts === 2, `both comparison charts drawn (${charts})`, failures);
+  check(await page.evaluate(() => window.__map.querySourceFeatures('irrigated').length > 0), 'irrigated paddock drawn on the map', failures);
+  await page.click('.designer [data-remove]');
+  await page.waitForTimeout(300);
+  check(await page.$('.designer') === null, 'removing the pond clears the designer', failures);
+
   const visibleLayers = (id) => page.evaluate((layerId) => {
     const m = window.__map;
     return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;
   }, id);
-  const firstLayer = { sites: 'sites-circle', 'drain-points': 'drain-points', flowacc: 'flowacc', imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
+  const firstLayer = { design: 'irrigated-', sites: 'sites-circle', 'drain-points': 'drain-points', flowacc: 'flowacc', imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
     'topo-water': 'topo-water', 'wim-unmapped': 'wim-unmapped', 'wim-drainage': 'wim-drainage', wim: 'wim-line', parcels: 'parcels-',
     roads: 'roads', rail: 'rail', aoi: 'aoi-' };
   for (const id of ids) {
