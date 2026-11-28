@@ -124,13 +124,28 @@ it runs every day of the SILO record (1990 to yesterday, about 13,500 days, in
   reliability, value of extra green days (with drought hay prices during dry
   spells), capital cost with researched prices (still unconfirmed), payback.
 
-**Calibration** (`js/sim/calibration.js`, SPEC §7.7): 10 mm on wet ground roughly
-fills the owner's 30 kL gully pond from 1–1.5 ha of catchment, while drizzle and
-dry ground don't. The calibrated daily model's yearly pasture runoff (8.0%)
-matches the site-finder's coefficient. The observed one-month drawdown can't be
-explained by evaporation and 1 mm/day seepage (~7 months in summer): it implies
-stock drinking or much higher seepage through the gully walls, so both are
-adjustable.
+**Calibration** (`js/sim/calibration.js`, SPEC §7.7). The owner's gully ponds
+fill only when about 10 mm falls within a couple of hours on wet ground, not
+when 10 mm falls over a day. SILO is daily, so pasture runoff is worked out on a
+seasonal share of each day's rain falling in its heaviest burst (60% summer, 30%
+winter); roads shed all their rain. A 10 mm burst on wet ground then fills the
+30 kL pond from 1.25–1.5 ha, while a day-long 10 mm doesn't. The calibrated
+model's yearly pasture runoff is about 2.4%, and the site-finder uses the same
+(2.5%). With no stock drinking, the ponds emptying in about a month of autumn
+needs ~28 mm/day seepage through the gully (eroded gullies often cut into
+leakier subsoil); the results show what a designed pond would do if it leaked
+like that.
+
+**Value of a green day** follows the SPEC Stage 5 method by default: pasture grown
+(kg DM/ha/day by season) × utilisation, priced as the hay it replaces, with
+drought prices during dry spells. The SPEC §8.1 stocking-rate options remain.
+
+**Road reserve.** Ponds belong on private land beside the drain outlet, not in
+the road reserve (SPEC §11). The site-finder keeps each pond's footprint (half
+its diagonal, so any orientation) plus a setback outside road-type parcels, road
+surfaces and the rail corridor. In the designer the pond and the irrigated
+paddock can be dragged, the paddock starts on the side away from roads, and the
+pond warns if it reaches into a reserve or the watercourse buffer.
 
 ## Data credits
 
