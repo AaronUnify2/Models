@@ -98,7 +98,8 @@ export function lineChart(container, { run, year, series, yMax, yFormat, refs = 
   }
   for (const r of refs) {
     el('line', { x1: m.l, x2: m.l + W, y1: y(r.value), y2: y(r.value), class: 'chart__ref' }, svg);
-    el('text', { x: m.l + W + 4, y: y(r.value) + 3, class: 'chart__axis' }, svg).textContent = r.label;
+    // reference labels sit inside the plot on the left, clear of the series labels
+    el('text', { x: m.l + 4, y: y(r.value) - 3, class: 'chart__axis chart__axis--ref' }, svg).textContent = r.label;
   }
   // series (draw areas first, then lines)
   const labelYs = [];
