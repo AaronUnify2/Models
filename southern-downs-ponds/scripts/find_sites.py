@@ -190,6 +190,66 @@ def warp_overlay(rgba: np.ndarray, src_transform, src_crs, res_m: float):
     return np.moveaxis(out, 0, -1), [[round(x, 6), round(y, 6)] for x, y in corners]
 
 
+# ---------------------------------------------------------------- flow grid export
+
+FLOW_CODES = {code: k + 1 for k, code in enumerate(DIRMAP)}  # 64→1 (N), 128→2 (NE) … 32→8 (NW)
+
+
+def fit_poly(x, y, z, order=3):
+    """Least-squares 2-D polynomial z ≈ Σ c_ij x^i y^j (i + j ≤ order)."""
+    terms = [(i, j) for i in range(order + 1) for j in range(order + 1 - i)]
+    A = np.column_stack([x ** i * y ** j for i, j in terms])
+    coef, *_ = np.linalg.lstsq(A, z, rcond=None)
+    return terms, coef
+
+
+def export_flow_grid(fdir, sealed, gravel, rail, valid, T, shp):
+    codes = np.zeros(shp, dtype=np.uint8)
+    for code, k in FLOW_CODES.items():
+        codes[fdir == code] = k
+    codes[~valid] = 0
+    surface = np.zeros(shp, dtype=np.uint8)
+    surface[sealed] = 1
+    surface[gravel] = 2
+    surface[rail] = 3
+    grid = codes | (surface << 4)
+    Image.fromarray(grid, mode="L").save(c.DATA_DIR / "flowgrid.png", optimize=True)
+
+    # lon/lat ↔ pixel as fitted polynomials (no projection library in the browser)
+    to_mga = Transformer.from_crs(c.WEB_CRS, c.WORK_CRS, always_xy=True).transform
+    to_ll = Transformer.from_crs(c.WORK_CRS, c.WEB_CRS, always_xy=True).transform
+    rows, cols = np.meshgrid(np.linspace(0, shp[0], 25), np.linspace(0, shp[1], 25), indexing="ij")
+    xs, ys = T * (cols.ravel(), rows.ravel())
+    lons, lats = to_ll(xs, ys)
+    lon0, lat0 = float(np.mean(lons)), float(np.mean(lats))
+    u, v = (np.asarray(lons) - lon0) * 100, (np.asarray(lats) - lat0) * 100  # ~1 km units
+    terms, ccol = fit_poly(u, v, cols.ravel())
+    _, crow = fit_poly(u, v, rows.ravel())
+    pu, pv = (cols.ravel() / shp[1]) * 2 - 1, (rows.ravel() / shp[0]) * 2 - 1
+    _, clon = fit_poly(pu, pv, np.asarray(lons))
+    _, clat = fit_poly(pu, pv, np.asarray(lats))
+    # check the fit on fresh points
+    rng = np.random.default_rng(1)
+    tr, tc = rng.uniform(0, shp[0], 400), rng.uniform(0, shp[1], 400)
+    tx, ty = T * (tc, tr)
+    tlon, tlat = to_ll(tx, ty)
+    tu, tv = (np.asarray(tlon) - lon0) * 100, (np.asarray(tlat) - lat0) * 100
+    ev = lambda cf, a, b: sum(cc * a ** i * b ** j for (i, j), cc in zip(terms, cf))
+    err_px = float(np.max(np.hypot(ev(ccol, tu, tv) - tc, ev(crow, tu, tv) - tr)))
+    meta = {"width": shp[1], "height": shp[0], "res_m": float(T.a), "lon0": lon0, "lat0": lat0,
+            "terms": terms, "col": ccol.tolist(), "row": crow.tolist(), "lon": clon.tolist(), "lat": clat.tolist(),
+            "dir_order": ["N", "NE", "E", "SE", "S", "SW", "W", "NW"], "surface_codes": ["pasture", "sealed", "gravel", "rail"],
+            "fit_error_px": round(err_px, 4)}
+    terrain = json.loads((c.DATA_DIR / "terrain.json").read_text())
+    terrain["flowgrid"] = meta
+    (c.DATA_DIR / "terrain.json").write_text(json.dumps(terrain, indent=1) + "\n")
+    size = (c.DATA_DIR / "flowgrid.png").stat().st_size
+    print(f"  flowgrid.png {shp[1]}x{shp[0]}  {size / 1024:.0f} KB  (lon/lat fit error {err_px:.3f} px)")
+    c.record_source("flowgrid.png", title="Flow directions and surfaces", source="Derived from the fused DEM with pysheds D8",
+                    url=f"{c.IMG}/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+                    notes="One byte per 2 m cell: flow direction (low 4 bits) and surface type (high bits).")
+
+
 # ---------------------------------------------------------------- main
 
 def main() -> None:
@@ -383,6 +443,12 @@ def main() -> None:
                     notes="Where flow lines cross road or rail surfaces; approximate culverts, need on-ground checking.")
     c.record_source("flowacc.png", title="Flow accumulation", source=src_note, url=url,
                     notes="Log-scaled upstream catchment, from 0.3 ha; fainter where there is no LiDAR.")
+
+    # --- flow grid for the browser ------------------------------------------------
+    # One byte per 2 m cell: low 4 bits = flow direction (1–8, 0 = none), high
+    # bits = surface (0 pasture, 1 sealed, 2 gravel, 3 rail). Lets the app trace
+    # any pond's catchment upslope and its overflow downslope (SPEC §2, §7.1).
+    export_flow_grid(fdir, sealed, gravel, rail, valid, T, shp)
 
     # Add reference scores (default settings) with the same JS the browser uses.
     if (c.PROJECT_DIR / "js" / "sitefinder.js").exists():

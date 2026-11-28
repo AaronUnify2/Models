@@ -102,6 +102,14 @@
       "fetched": "2026-11-28",
       "notes": "Log-scaled upstream catchment, from 0.3 ha; fainter where there is no LiDAR."
     },
+    "flowgrid.png": {
+      "title": "Flow directions and surfaces",
+      "source": "Derived from the fused DEM with pysheds D8",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "One byte per 2 m cell: flow direction (low 4 bits) and surface type (high bits)."
+    },
     "landuse.geojson": {
       "title": "Land use (QLUMP)",
       "source": "Queensland Land Use – Current, layer 0",
@@ -153,6 +161,21 @@
       "licence": "CC BY 4.0, © State of Queensland",
       "fetched": "2026-11-28",
       "features": 38,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "soils.geojson": {
+      "title": "Soils (best available mapping)",
+      "source": "QLD Soils and Land Resource, layer 153 (best available polygon mapping)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/GeoscientificInformation/SoilsAndLandResource/MapServer/153",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Soil order per polygon; plant-available water is looked up from the order (approximate).",
+      "features": 14,
       "bbox": [
         151.78837,
         -28.19608,
