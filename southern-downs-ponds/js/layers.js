@@ -7,6 +7,11 @@ import { DISPLAY } from './config/defaults.js';
 
 const DATA = 'data/';
 const empty = { type: 'FeatureCollection', features: [] };
+// '#rrggbb' + opacity → rgba() (tokens are 6-digit hex)
+const withAlpha = (hex, a) => {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
 
 // Land use classes (ALUM). Only grazing gets a meaning colour (olive, the
 // "recovering ground" token): everything else stays neutral (SPEC §5A.1).
@@ -260,6 +265,33 @@ export function buildRegistry(ctx) {
       interactive: ['wim-line', 'wim-buffer-fill'],
     },
 
+    // ------------------------------------------------------------------ region
+    {
+      id: 'region', group: 'Region', label: 'Region-wide sites', defaultOn: false, swatch: 'dot', swatchToken: 'water',
+      sub: () => ctx.regionSummary || 'Whole Southern Downs, 5 m grid · loads when switched on',
+      sources: () => ({ 'region-sites': { type: 'geojson', data: empty }, 'region-lga': { type: 'geojson', data: empty } }),
+      layers: (t) => {
+        const coarse = ['==', ['get', 'coarse'], 1];
+        return [
+          { id: 'region-lga-line', type: 'line', source: 'region-lga', layout: lineCap,
+            paint: { 'line-color': t.outline, 'line-width': 1.6, 'line-dasharray': [5, 2.5, 1, 2.5], 'line-opacity': 0.9 } },
+          // a soft glow where sites cluster, fading out as you zoom in to the dots
+          { id: 'region-heat', type: 'heatmap', source: 'region-sites', maxzoom: 13,
+            paint: { 'heatmap-weight': ['interpolate', ['linear'], ['get', 'score'], 40, 0.2, 100, 1],
+              'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 8, 6, 12, 16],
+              'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 12, 1.2],
+              'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.2, withAlpha(t.water, 0.2), 0.6, withAlpha(t.water, 0.6), 1, t.water],
+              'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 10.5, 0.85, 13, 0] } },
+          { id: 'region-sites-circle', type: 'circle', source: 'region-sites', minzoom: 10.5,
+            layout: { 'circle-sort-key': ['get', 'score'] },
+            paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10.5, 1.5, 15, ['interpolate', ['linear'], ['get', 'score'], 40, 2.5, 100, 6]],
+              'circle-color': t.water, 'circle-opacity': ['case', coarse, 0.45, 0.95],
+              'circle-stroke-color': t.water, 'circle-stroke-width': ['case', coarse, 0.8, 0], 'circle-stroke-opacity': 0.8 } },
+        ];
+      },
+      interactive: ['region-sites-circle'],
+    },
+
     // ------------------------------------------------------------------ land
     {
       id: 'soils', group: 'Land', label: 'Soils', defaultOn: false, more: true, swatch: 'fill', swatchToken: 'soil-dry',
@@ -334,11 +366,11 @@ export function buildRegistry(ctx) {
 // Map draw order, bottom to top. The wim-unmapped entry owns the shared
 // 'wim' source, so it must come before the other WIM entries.
 export const DRAW_ORDER = ['imagery', 'hillshade', 'flowacc', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
-  'soils', 'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites', 'design'];
+  'soils', 'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'region', 'drain-points', 'sites', 'design'];
 
 // Order rows appear in the panel.
-export const GROUP_ORDER = ['Site-finder', 'Terrain', 'Water', 'Land'];
-export const ROW_ORDER = ['design', 'sites', 'drain-points', 'flowacc', 'soils', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
+export const GROUP_ORDER = ['Site-finder', 'Region', 'Terrain', 'Water', 'Land'];
+export const ROW_ORDER = ['design', 'sites', 'drain-points', 'flowacc', 'region', 'soils', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
   'parcels', 'landuse', 'roads', 'rail', 'aoi'];
 
 // What hovering shows (short) and clicking shows (a card), per map layer.
@@ -425,6 +457,18 @@ export function describe(layerId, props, ctx) {
       if (!site) return null;
       const approx = site.props.dem === 'coarse' ? ' <span>≈ approximate</span>' : '';
       return { tip: `<b>#${site.rank} · ${Math.round(site.score)}</b>${approx} <span>${site.fills.toFixed(1)} fills/yr · ${site.props.dist_road_m} m to road</span>` };
+    }
+    case 'region-sites-circle': {
+      const approx = p.coarse === 1 ? ' <span>≈ approximate (no LiDAR)</span>' : '';
+      const ml = Number(p.expected_ML ?? 0).toFixed(1);
+      return {
+        tip: `<b>Site · ${Math.round(p.score ?? 0)}</b>${approx} <span>${ml} ML/yr · ${dash(p.dist_road_m)} m to road · ${dash(p.town)} climate</span>`,
+        card: { title: `Region-wide site #${dash(p.rank)}`, chip: p.coarse === 1 ? ['Approximate', 'warn'] : ['LiDAR'],
+          rows: [['Score (default weights)', Math.round(p.score ?? 0)], ['Runoff in a median year', `${ml} ML`],
+            ['To road or rail', `${dash(p.dist_road_m)} m`], ['Climate from', dash(p.town)],
+            ['Elevation', p.coarse === 1 ? '30 m (no LiDAR)' : '1 m LiDAR, analysed at 5 m']],
+          note: 'From the region-wide site-finder on a 5 m grid with default settings. Coarser than the Cunningham view, so check on the ground.' },
+      };
     }
     case 'drain-points':
       return {

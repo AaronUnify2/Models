@@ -8,3 +8,4 @@ pyproj==3.7.1
 contourpy==1.3.2
 pillow==11.2.1
 pysheds==0.5          # flow direction and accumulation (pulls in numba)
+openpyxl==3.1.5      # reads the ABS spreadsheet (fetch_region.py)

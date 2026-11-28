@@ -93,6 +93,54 @@ def check_candidates_vs_watercourses() -> list[str]:
     return errs[:20] + ([f"... and {len(errs) - 20} more"] if len(errs) > 20 else [])
 
 
+REGION_FILES = ["lga.geojson", "region_stats.json", "sites.json"]
+REGION_SITE_FIELDS = ["lon", "lat", "score", "expected_ML", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2",
+                      "dist_road_m", "dist_watercourse_m", "slope_pct", "coarse", "climate"]
+REGION_MAX_KB = {"sites.json": 2048, "lga.geojson": 512}
+
+
+def check_region() -> list[str]:
+    """Stage 5 regional files: present, small, only the expected fields, inside the council area."""
+    folder = c.DATA_DIR / "region"
+    if not folder.exists():
+        return []  # Stage 5 data not generated yet
+    errors = []
+    manifest = json.loads((c.DATA_DIR / "manifest.json").read_text())["files"]
+    for name in REGION_FILES:
+        path = folder / name
+        if not path.exists():
+            errors.append(f"region/{name}: missing")
+            continue
+        kb = path.stat().st_size / 1024
+        if kb > REGION_MAX_KB.get(name, DEFAULT_MAX_KB):
+            errors.append(f"region/{name}: {kb:.0f} KB is over the limit")
+    for path in sorted(folder.glob("climate_*.json")):
+        if path.stat().st_size / 1024 > DEFAULT_MAX_KB:
+            errors.append(f"region/{path.name}: over size limit")
+    for path in sorted(folder.glob("*.json")) + sorted(folder.glob("*.geojson")):
+        if f"region/{path.name}" not in manifest:
+            errors.append(f"region/{path.name}: not listed in manifest.json")
+        text = path.read_text(encoding="utf-8")
+        hits = sorted({m.group(0) for m in LOTPLAN_RE.finditer(text)})
+        if hits:
+            errors.append(f"region/{path.name}: lot/plan-shaped values found ({len(hits)})")
+        if "@" in text:
+            errors.append(f"region/{path.name}: contains '@' (possible email)")
+    sites_path, lga_path = folder / "sites.json", folder / "lga.geojson"
+    if sites_path.exists() and lga_path.exists():
+        data = json.loads(sites_path.read_text())
+        if data.get("fields") != REGION_SITE_FIELDS:
+            errors.append(f"region/sites.json: fields {data.get('fields')} are not the expected list")
+        lga = json.loads(lga_path.read_text())["features"][0]
+        xs, ys = zip(*coords(lga["geometry"]))
+        lo_x, lo_y, hi_x, hi_y = min(xs) - 0.001, min(ys) - 0.001, max(xs) + 0.001, max(ys) + 0.001
+        outside = sum(1 for r in data["rows"] if not (lo_x <= r[0] <= hi_x and lo_y <= r[1] <= hi_y))
+        if outside:
+            errors.append(f"region/sites.json: {outside} sites outside the council area box")
+        print(f"  ok region/sites.json           {len(data['rows']):>5} sites    {sites_path.stat().st_size / 1024:>8.0f} KB")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     bbox = c.resolve_bbox(None)
@@ -146,6 +194,7 @@ def main() -> int:
             errors.append(f"{path.name}: lot/plan-shaped values found ({len(hits)}), e.g. {hits[0][:2]}…")
 
     errors += check_candidates_vs_watercourses()
+    errors += check_region()
 
     tracked = subprocess.run(["git", "ls-files", "--", "config.local.json", "**/config.local.json"],
                              cwd=c.PROJECT_DIR, capture_output=True, text=True).stdout.strip()

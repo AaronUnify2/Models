@@ -12,6 +12,7 @@ import { createExtras } from './extras.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
+import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import {
   addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
   enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
@@ -215,6 +216,22 @@ async function boot() {
   enableDrag(map, 'pond-fill', { onStart: (f) => !!f, onDrag: (id, ll) => farm.dragPond(id, ll, false), onDrop: (id, ll) => farm.dragPond(id, ll, true) });
   enableDrag(map, 'irrigated-fill', { onStart: (f) => !!f, onDrag: (id, ll) => farm.dragPaddock(id, ll, false), onDrop: (id, ll) => farm.dragPaddock(id, ll, true) });
 
+  // ---------------------------------------------------------------- region-wide sites (loaded on demand)
+  let regionLoaded = null;
+  async function showRegion() {
+    if (!regionLoaded) {
+      regionLoaded = Promise.all([getJSON('data/region/sites.json'), getJSON('data/region/lga.geojson')]).then(([sites, lga]) => {
+        map.getSource('region-sites')?.setData(regionSitesGeoJSON(sites));
+        map.getSource('region-lga')?.setData(lga);
+        ctx.regionSummary = regionSummaryText(sites.summary);
+        updateSubs(list, registry);
+        return boundsOf(lga);
+      }).catch((err) => { regionLoaded = null; toast('Could not load the region-wide sites.'); throw err; });
+    }
+    const b = await regionLoaded;
+    map.fitBounds(b, { padding: framePadding(), bearing: 0, pitch: 0, duration: 1200 });
+  }
+
   // ---------------------------------------------------------------- react to state
   store.subscribe((s, prev) => {
     Object.assign(ctx, { values: s.values, imagery: s.imagery, contourMode: s.contourMode });
@@ -223,6 +240,7 @@ async function boot() {
       if (s.visible[id] !== prev.visible[id]) {
         updateRowState(list, id, s.visible[id]);
         if (ready) applyVisibility(map, id);
+        if (id === 'region' && s.visible[id]) showRegion();
       }
     }
     for (const id of Object.keys(s.opacity)) {
