@@ -5,7 +5,7 @@ and rail drainage in the Southern Downs, QLD. A solar pump, tank and
 sprinklers carry that water into dry spells to keep pasture alive, so the
 soil builds organic matter over time. The full spec is in [SPEC.md](SPEC.md).
 
-**Status:** Stages 1 (the map), 2 (the site-finder), 3 (pond designer and daily simulation) and 4 (timeline, soil feedback, several ponds) are done. Stage 5 is next.
+**Status:** Stages 1 (the map), 2 (the site-finder), 3 (pond designer and daily simulation) and 4 (timeline, soil feedback, several ponds) are done. Stage 5 (the regional view) is under way: the region-wide site-finder is in; the regional economics are next.
 
 Personal exploration only, not a council or regulatory tool. The water rules
 and all prices are **unconfirmed placeholders**, adjustable in the app.
@@ -48,6 +48,8 @@ python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
 .venv/bin/python scripts/make_stats.py           # headline figures
 .venv/bin/python scripts/fetch_climate.py        # SILO daily climate (needs email in config.local.json)
 .venv/bin/python scripts/find_sites.py           # site-finder: candidates, drainage points, flow overlay
+.venv/bin/python scripts/fetch_region.py         # Stage 5: council area, herd, grazing land, town climates, vectors
+.venv/bin/python scripts/find_sites_region.py    # Stage 5: site-finder over the whole council area (~20 min)
 .venv/bin/python scripts/check_data.py
 ```
 
@@ -208,6 +210,53 @@ make reliability worse.
 *Tour* walks through seven steps and is offered on the first visit. A saved
 design holds pond coordinates, so keep it private if it points to your own
 block.
+
+## Region-wide sites (Stage 5, first part)
+
+`fetch_region.py` gathers the regional inputs:
+- **Council area:** Southern Downs Regional, 7,089 km².
+- **Cattle (ABS):** 76,660 head in 2020–21 and 81,937 in 2015–16. The
+  2020–21 count came straight after the 2019 drought, so 2015–16 sets the top
+  of the herd range.
+- **Grazing land:** QLUMP maps 513,729 ha as grazing. ABS counts 324,459 ha
+  "mainly used for grazing" on agricultural holdings, a narrower definition.
+- **Hay:** 21,665 t grown in 2020–21 (ABS).
+- **Climate:** SILO daily climate for Warwick (median 594 mm/yr), Stanthorpe
+  (767), Killarney (686) and Allora (623), plus Cunningham (597). Each site
+  uses the nearest one.
+
+`find_sites_region.py` runs the Stage 2 site-finder (the same code, via
+`find_sites.analyse`) over the whole council area. It works in 342 tiles of
+5 km at 5 m, each with a 500 m margin so catchments crossing a tile edge are
+traced. Where a tile is part LiDAR, the 30 m data is fused onto the LiDAR as
+in Stage 1. Gaps on the NSW side are filled from the nearest value first.
+`score_region.mjs` then applies the default filters and scores with the
+browser's own code and keeps the best site within 50 m.
+
+Result with default settings:
+- 719,051 sampled spots, 17,693 pass the filters, **8,039 sites**.
+- **3,457 sites are on LiDAR and 4,582 on 30 m elevation only.** The coarse
+  sites are approximate: 30 m data can't see road drains well. LiDAR covers
+  about half the council area.
+- **Most spots fail on:** too far from road or rail, or a catchment too
+  small to fill a pond.
+- **Sites by climate:** Stanthorpe 2,938, Cunningham 2,350, Warwick 1,518,
+  Killarney 680, Allora 553.
+
+**Check against Stage 2.** Inside the Cunningham box the 5 m run finds 91
+sites to the 2 m run's 63. 53 of the 63 have a 5 m site within 100 m, but
+only 6 of the 2 m top 10 do. So the coarser grid finds the same places but
+ranks them differently. Use the regional sites for counts and patterns, and
+the Cunningham view for choosing a spot.
+
+Switch on **Region-wide sites** (left panel) to load them. The map then zooms
+out to the whole council area, with a glow where sites cluster and dots from
+zoom 10.5. Coarse sites are drawn fainter and marked "≈".
+
+Not yet done: the regional herd and money view, which comes next. The BoM
+water storage site (bom.gov.au) is blocked from this environment (403), so
+the dam figures will come from the QLD water-monitoring service and
+Sunwater.
 
 ## Data credits
 

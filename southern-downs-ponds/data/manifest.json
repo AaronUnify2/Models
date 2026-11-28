@@ -209,8 +209,8 @@
       "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
       "licence": "CC BY 4.0, © State of Queensland",
       "fetched": "2026-11-28",
-      "notes": "Default site-finder settings; 43 of 267 sites have no LiDAR (30 m elevation) and are approximate.",
-      "features": 267
+      "notes": "Default site-finder settings; 4582 of 8039 sites have no LiDAR (30 m elevation) and are approximate.",
+      "features": 8039
     },
     "roads.geojson": {
       "title": "Roads",

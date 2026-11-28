@@ -88,6 +88,15 @@ def _init():
     _state["A"] = c.load_assumptions()
 
 
+def fill_nearest(a: np.ndarray, ok: np.ndarray) -> np.ndarray:
+    """Replace cells where ok is False with the nearest ok cell's value."""
+    if ok.all() or not ok.any():
+        return a
+    from scipy import ndimage
+    idx = ndimage.distance_transform_edt(~ok, return_distances=False, return_indices=True)
+    return a[tuple(idx)]
+
+
 def fetch_elevation(x0, y0, x1, y1, w, h):
     """5 m elevation and LiDAR mask for one tile (with margin), fused as in fetch_dem."""
     dem = fd.fetch_tile(x0, y0, x1, y1, w, h)
@@ -108,7 +117,13 @@ def fetch_elevation(x0, y0, x1, y1, w, h):
         coarse = np.where(coarse > fd.NODATA / 2, coarse, dem)
         valid = dem > fd.NODATA / 2
         if valid.any():
-            dem = np.where(valid, fd.fuse(np.where(valid, dem, coarse), mask, coarse, RES_M), fd.NODATA)
+            # tiles reaching into NSW have no QLD elevation there: fill those gaps
+            # from the nearest real value first, or the smoothing in fuse() drags
+            # the no-data value (-9999) into the cells along the border
+            coarse = fill_nearest(coarse, coarse > fd.NODATA / 2)
+            fine = fill_nearest(np.where(valid, dem, coarse), valid)
+            mask = mask & valid
+            dem = np.where(valid, fd.fuse(fine, mask, coarse, RES_M), fd.NODATA)
     return dem.astype("float64"), mask.astype(bool)
 
 
