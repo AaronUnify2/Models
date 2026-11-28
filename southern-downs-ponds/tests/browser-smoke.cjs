@@ -24,7 +24,11 @@ async function openPage(browser, contextOpts) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' && !IGNORE.test(m.text())) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
+  page.on('requestfailed', (r) => {
+    // MapLibre cancels in-flight tiles when the view or imagery changes: not an error
+    if (r.failure()?.errorText === 'net::ERR_ABORTED') return;
+    errors.push(`request failed: ${r.url()} (${r.failure()?.errorText})`);
+  });
   await page.goto(URL);
   await page.waitForSelector('body.map-ready', { timeout: 30000 });
   await page.waitForTimeout(1500);
