@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy to config.local.json (gitignored). Never commit the copy.",
+  "focus_lotplan": "",
+  "silo_username_email": ""
+}
