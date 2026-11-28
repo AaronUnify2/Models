@@ -66,7 +66,11 @@ test('soil bucket balance: in − ET − drainage = Δ soil water', () => {
     assert.ok(r.theta >= -1e-9 && r.theta <= paw + 1e-9 && r.et >= 0 && r.drainage >= 0);
     theta = r.theta;
   }
-  for (let i = 0; i < RUN.n; i++) assert.ok(RUN.thetaI[i] >= -1e-6 && RUN.thetaI[i] <= RUN.paw + 1e-3);
+  // the bucket can shrink at a season's end; any excess drains the next day
+  for (let i = 0; i < RUN.n; i++) {
+    const cap = Math.max(RUN.pawI[i], i ? RUN.pawI[i - 1] : RUN.pawI[i]);
+    assert.ok(RUN.thetaI[i] >= -1e-6 && RUN.thetaI[i] <= cap + 1e-3, `day ${i}`);
+  }
 });
 
 test('energy never goes negative and the battery stays within its capacity', () => {
@@ -223,4 +227,40 @@ test('growth valuation (SPEC Stage 5 method): growth × utilisation, priced as t
   assert.ok(valuePerHaDay(a, 'growth', true, 15) > valuePerHaDay(a, 'growth', false, 15), 'drought hay is dearer');
   assert.ok(valuePerHaDay(a, 'growth', false, 196) < valuePerHaDay(a, 'growth', false, 15), 'winter grows less');
   assert.equal(S.value_basis, 'growth', 'growth is the default basis');
+});
+
+// ---------------------------------------------------------------- soil feedback (SPEC §7.5)
+test('soil feedback: organic matter builds with green years, within its floor and ceiling', () => {
+  const wet = synth(365 * 12, { rain: 6, pan: 3 }); // green every day
+  const run = simulate(wet, A, S, { mix: { pasture: 0, sealed: 0, gravel: 0, rail: 0 } });
+  const gainPerYr = (run.somI[run.n - 1] - A.som_start_pct) / 12;
+  assert.ok(Math.abs(gainPerYr - A.som_gain_rate) < 0.02, `gain ${gainPerYr.toFixed(3)} %/yr`);
+  assert.ok(run.rootI[run.n - 1] === A.root_max_mm, 'roots reach their maximum after many green seasons');
+  assert.ok(run.pawI[run.n - 1] > run.pawI[0], 'the bucket grows');
+  const dry = simulate(synth(365 * 8, { rain: 0 }), A, S, { mix: { pasture: 0, sealed: 0, gravel: 0, rail: 0 } });
+  assert.ok(dry.somB[dry.n - 1] < A.som_start_pct, 'mostly dormant years lose organic matter');
+  assert.ok(dry.somB[dry.n - 1] >= A.som_min_pct && dry.rootB[dry.n - 1] >= A.root_start_mm);
+});
+
+test('soil feedback off reproduces a fixed bucket', () => {
+  const run = simulate(CLIMATE, A, { ...S, soil_feedback: 'off' }, SITE);
+  assert.ok(run.somI.every((x) => x === A.som_start_pct));
+  assert.ok(run.pawI.every((x) => Math.abs(x - A.root_depth_mm * A.awc_fraction) < 1e-6));
+});
+
+test('irrigated paddock builds more organic matter than the baseline on the real record', () => {
+  const sum = summarise(RUN, A);
+  assert.ok(sum.somEndI > sum.somEndB, `irrigated ${sum.somEndI.toFixed(2)} vs baseline ${sum.somEndB.toFixed(2)}`);
+});
+
+test('catchment improvement trades pond inflow for soaking in', () => {
+  const off = summarise(simulate(CLIMATE, A, S, SITE), A);
+  const on = summarise(simulate(CLIMATE, A, { ...S, catchment_improves: 'on' }, SITE), A);
+  assert.ok(on.capturedMLPerYr <= off.capturedMLPerYr, 'an improving catchment sends less water to the pond');
+});
+
+test('upstream inflow (a pond in series) adds to this pond\'s inflow', () => {
+  const extra = new Float32Array(CLIMATE.n).fill(1);
+  const run = simulate(CLIMATE, A, S, SITE, { inflowExtra: extra });
+  assert.ok(Math.abs(run.inflow[100] - (run.runoff[100] + run.direct[100] + run.subsurface[100] + 1)) < 1e-4);
 });

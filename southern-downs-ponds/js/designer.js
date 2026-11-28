@@ -128,7 +128,9 @@ export function createDesigner(root, handlers) {
     root.querySelector('[data-year-label]').textContent = year;
     drawStateStrip(root.querySelector('[data-strip]'), run, { selectedYear: year, onPickYear: setYear });
     const pct = (arr, cap) => Float32Array.from(arr, (v) => (100 * v) / cap);
-    const soilI = pct(run.thetaI, run.paw), soilB = pct(run.thetaB, run.paw);
+    // soil water as a share of each day's bucket (it grows with organic matter and roots)
+    const share = (theta, paw) => Float32Array.from(theta, (v, i) => (100 * v) / paw[i]);
+    const soilI = share(run.thetaI, run.pawI), soilB = share(run.thetaB, run.pawB);
     const onCursor = (i) => { charts.store?.setCursor(i); charts.soil?.setCursor(i); showDay(i); };
     charts.soil = lineChart(root.querySelector('[data-chart-soil]'), {
       run, year, title: 'Soil water, % of plant-available water', yMax: 100, yFormat: (v) => `${Math.round(v)}%`,

@@ -18,21 +18,26 @@
 import { pondGeometry } from './pond.js';
 import { catchmentRunoffM3, pastureRunoffMm } from './runoff.js';
 import { battery, pressureHeadM, pumpKWhPerM3, pvKWh } from './energy.js';
-import { STATE, cropFactor, pastureState, pawCapacityMm, soilStep } from './soil.js';
+import { STATE, cropFactor, feedbackDay, infiltrationFactor, makeFeedback, pastureState, pawFromFeedback, soilStep } from './soil.js';
 
-const SERIES = ['pondV', 'tankV', 'soc', 'thetaI', 'thetaB', 'inflow', 'runoff', 'direct', 'subsurface', 'spill', 'evap', 'seep',
-  'stock', 'transfer', 'overflow', 'irrigation', 'irrigationMm', 'pv', 'energyUsed', 'need'];
+const SERIES = ['pondV', 'tankV', 'soc', 'thetaI', 'thetaB', 'pawI', 'pawB', 'somI', 'somB', 'rootI', 'rootB', 'inflow', 'runoff',
+  'direct', 'subsurface', 'upstream', 'spill', 'evap', 'seep', 'stock', 'transfer', 'overflow', 'irrigation', 'irrigationMm', 'pv',
+  'energyUsed', 'need'];
 
-// Zone state tracker: soil water, consecutive dry days, pasture state.
-function makeZone(paw, theta0) {
-  return { theta: theta0, dryRun: 0, state: STATE.STRESSED, paw };
+// Zone state: soil water, consecutive dry days, pasture state, and the soil
+// feedback (organic matter, roots) that sets the bucket size (SPEC §7.5).
+function makeZone(a, feedbackOn) {
+  const fb = makeFeedback(a, feedbackOn);
+  const paw = pawFromFeedback(fb, a);
+  return { theta: 0.5 * paw, dryRun: 0, state: STATE.STRESSED, paw, fb };
 }
-function stepZone(z, inMm, pet, frosts, a) {
+function stepZone(z, inMm, pet, frosts, a, doy) {
   const r = soilStep(z.theta, z.paw, inMm, pet, a.et_stress_point);
   z.theta = r.theta;
   const frac = z.theta / z.paw;
   z.dryRun = frac < a.dormant_threshold ? z.dryRun + 1 : 0;
   z.state = pastureState(frac, z.dryRun, frosts, a);
+  if (feedbackDay(z.fb, z.state, doy, a)) z.paw = pawFromFeedback(z.fb, a); // excess drains next day
   return r;
 }
 
@@ -41,12 +46,13 @@ function stepZone(z, inMm, pet, frosts, a) {
  * @param a        assumption values (js/config/defaults.js)
  * @param s        system settings { control, tank_overflow }
  * @param site     { mix: { pasture, sealed, gravel, rail } } catchment areas, m²
- * @param opts     { pondStart: fraction full (default 0), noSystem: bool }
+ * @param opts     { pondStart: fraction full (default 0), noSystem: bool,
+ *                  inflowExtra: Float32Array of extra daily inflow (m³), e.g. an upstream pond's spill }
  */
 export function simulate(climate, a, s, site, opts = {}) {
   const n = climate.n;
   const geo = pondGeometry({ surface_m2: a.pond_surface_area_m2, depth_m: a.pond_depth_m, batter: a.pond_batter, aspect: a.pond_aspect });
-  const paw = pawCapacityMm(a);
+  const feedbackOn = s.soil_feedback !== 'off';
   const areaM2 = a.irrigated_area_ha * 1e4;
   const tankCap = a.tank_kL;
   const mix = site.mix;
@@ -58,9 +64,10 @@ export function simulate(climate, a, s, site, opts = {}) {
   const capT = (a.transfer_flow_Lmin * 60 * a.transfer_max_hours) / 1000; // m³/day
   const capP = (a.pressure_flow_Lmin * 60 * a.pressure_max_hours) / 1000;
 
-  const base = makeZone(paw, 0.5 * paw);
-  const irr = makeZone(paw, 0.5 * paw);
-  const patch = makeZone(paw, 0.5 * paw);
+  const base = makeZone(a, feedbackOn);
+  const irr = makeZone(a, feedbackOn);
+  const patch = makeZone(a, feedbackOn);
+  const catchmentImproves = s.catchment_improves === 'on';
   let V = geo.capacity * (opts.pondStart ?? 0);
   let T = 0;
   let soc = a.battery_kWh;
@@ -80,9 +87,9 @@ export function simulate(climate, a, s, site, opts = {}) {
     const pet = pan * cropFactor(doy, a);
 
     // 1. baseline paddock (also the catchment's wetness)
-    const wCatch = base.theta / paw;
-    const runoffB = pastureRunoffMm(rain, wCatch, a, doy);
-    const baseFlow = stepZone(base, rain - runoffB, pet, frosts, a);
+    const wCatch = base.theta / base.paw;
+    const runoffB = pastureRunoffMm(rain, wCatch, a, doy, infiltrationFactor(base.fb, a));
+    const baseFlow = stepZone(base, rain - runoffB, pet, frosts, a, doy);
     stateB[i] = base.state;
     out.thetaB[i] = base.theta;
     drought[i] = base.dryRun > a.drought_trigger_days ? 1 : 0;
@@ -90,7 +97,10 @@ export function simulate(climate, a, s, site, opts = {}) {
     // 2. pond inflow
     const area0 = geo.surfaceAt(V);
     const wetted0 = geo.wettedAt(V);
-    const runoff = catchmentRunoffM3(rain, wCatch, mix, a, doy);
+    // the catchment's pasture runs off as it always has, unless the owner
+    // chooses to assume it improves along with the irrigated paddock
+    const runoff = catchmentRunoffM3(rain, wCatch, mix, a, doy, catchmentImproves ? infiltrationFactor(irr.fb, a) : 1);
+    const upstream = opts.inflowExtra ? opts.inflowExtra[i] : 0;
     const direct = (rain / 1000) * area0;
     // delayed seepage: part of the catchment's deep drainage (water the soil
     // can't hold, so only after wet spells) reaches the gully over a few days
@@ -101,7 +111,7 @@ export function simulate(climate, a, s, site, opts = {}) {
       const share = (drained * a.subsurface_fraction) / a.subsurface_days;
       for (let k = 1; k <= a.subsurface_days; k++) subQueue[(i + k) % 16] += share;
     }
-    const inflow = runoff + direct + subToday;
+    const inflow = runoff + direct + subToday + upstream;
     V += inflow;
     const spill = Math.max(0, V - geo.capacity);
     V -= spill;
@@ -130,14 +140,14 @@ export function simulate(climate, a, s, site, opts = {}) {
       V = Math.max(0, V - transfer);
       T += toTank;
 
-      const frac = irr.theta / paw;
+      const frac = irr.theta / irr.paw;
       if (s.control === 'simple') {
         need = Infinity;
       } else {
         let recent = 0;
         for (let k = 0; k < Math.min(a.smart_skip_days, 8); k++) recent += i - k >= 0 ? rainRing[(i - k + 8) % 8] : 0;
         if (frac < a.smart_trigger && recent <= a.smart_skip_rain_mm) {
-          need = ((a.smart_target * paw - irr.theta) / 1000) * areaM2 / a.irrigation_efficiency;
+          need = ((a.smart_target * irr.paw - irr.theta) / 1000) * areaM2 / a.irrigation_efficiency;
         }
       }
       const tankBefore = T;
@@ -153,21 +163,23 @@ export function simulate(climate, a, s, site, opts = {}) {
 
     // 6. irrigated paddock (and the dry patch, if used)
     const irrMm = (irrigation * a.irrigation_efficiency / areaM2) * 1000;
-    const runoffI = pastureRunoffMm(rain, irr.theta / paw, a, doy);
-    stepZone(irr, rain - runoffI + irrMm, pet, frosts, a);
+    const runoffI = pastureRunoffMm(rain, irr.theta / irr.paw, a, doy, infiltrationFactor(irr.fb, a));
+    stepZone(irr, rain - runoffI + irrMm, pet, frosts, a, doy);
     stateI[i] = irr.state;
     if (s.tank_overflow === 'dry_patch') {
       const pMm = (overflow / a.dry_patch_m2) * 1000;
-      stepZone(patch, rain - pastureRunoffMm(rain, patch.theta / paw, a, doy) + pMm, pet, frosts, a);
+      stepZone(patch, rain - pastureRunoffMm(rain, patch.theta / patch.paw, a, doy, infiltrationFactor(patch.fb, a)) + pMm, pet, frosts, a, doy);
     }
 
     out.pondV[i] = V; out.tankV[i] = T; out.soc[i] = soc; out.thetaI[i] = irr.theta;
+    out.pawI[i] = irr.paw; out.pawB[i] = base.paw; out.somI[i] = irr.fb.som; out.somB[i] = base.fb.som;
+    out.rootI[i] = irr.fb.root; out.rootB[i] = base.fb.root; out.upstream[i] = upstream;
     out.inflow[i] = inflow; out.runoff[i] = runoff; out.direct[i] = direct; out.subsurface[i] = subToday;
     out.spill[i] = spill; out.evap[i] = evap; out.seep[i] = seep; out.stock[i] = stock;
     out.transfer[i] = transfer; out.overflow[i] = overflow; out.irrigation[i] = irrigation; out.irrigationMm[i] = irrMm;
     out.pv[i] = pv; out.energyUsed[i] = used; out.need[i] = need === Infinity ? -1 : need;
   }
-  return { ...out, stateI, stateB, drought, systemDry, geometry: geo, paw, n, climate };
+  return { ...out, stateI, stateB, drought, systemDry, geometry: geo, paw: out.pawI[0], n, climate };
 }
 
 // Yearly and whole-record summaries (SPEC §7.6, §8 target). `valuePerHaDay(drought, doy)` from cost.js.
@@ -232,5 +244,7 @@ export function summarise(run, a, valuePerHaDay) {
     litresPerDay: (deliveredAll * 1000) / n,
     litresPerDayDry: dryDays ? (deliveredDry * 1000) / dryDays : 0,
     extraGreenTotal: extraGreenAll,
+    somStart: run.somI[0], somEndI: run.somI[n - 1], somEndB: run.somB[n - 1],
+    rootEndI: run.rootI[n - 1], rootEndB: run.rootB[n - 1],
   };
 }
