@@ -34,9 +34,18 @@ ALLOWED = {
     "contours_5m.geojson": {"elev", "index"},
     "contours_1m.geojson": {"elev", "index"},
     "elevation_coarse.geojson": {"note"},
+    "candidates.geojson": {"id", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2", "dist_road_m",
+                           "dist_watercourse_m", "dist_drainage_feature_m", "dist_unassessed_m", "dist_drain_m",
+                           "drain_point", "landuse", "grazing", "slope_pct", "parcel_id", "dem", "elev_m",
+                           "expected_ML_per_yr", "score"},
+    "drain_points.geojson": {"id", "kind", "catchment_ha"},
 }
-OTHER_FILES = ["aoi.json", "terrain.json", "dem_hillshade.png", "manifest.json"]
-MAX_KB = {"contours_1m.geojson": 6144, "dem_hillshade.png": 4096}
+OTHER_FILES = ["aoi.json", "terrain.json", "dem_hillshade.png", "flowacc.png", "manifest.json",
+               "climate_silo.json", "climate_summary.json"]
+# candidates.geojson is large on disk but GitHub Pages gzips it (~200 KB sent)
+MAX_KB = {"contours_1m.geojson": 6144, "dem_hillshade.png": 4096, "candidates.geojson": 3072}
+ON_WATERCOURSE_M = 6        # find_sites.py excludes sites closer than this
+DIST_TOLERANCE_M = 3.0      # raster distance vs exact vector distance
 DEFAULT_MAX_KB = 1536
 # Lot number + plan type letters + plan number, e.g. 3RP150782, 12SP234567,
 # 1M4321, ARP12345 (lot A). Deliberately broad: any plan type code matches.
@@ -52,6 +61,35 @@ def coords(geom):
             for x in c_:
                 yield from walk(x)
     yield from walk(geom["coordinates"])
+
+
+def check_candidates_vs_watercourses() -> list[str]:
+    """Independently recompute each candidate's distance to the mapped (WIM)
+    watercourses with exact vector geometry. None may sit on a watercourse,
+    and the stored distance (which the browser's buffer filter uses) must
+    agree, so a bug in find_sites.py can't hide a site inside the buffer."""
+    from pyproj import Transformer
+    from shapely.geometry import Point, shape
+    from shapely.ops import transform, unary_union
+    path = c.DATA_DIR / "candidates.geojson"
+    if not path.exists():
+        return []
+    to_mga = Transformer.from_crs(c.WEB_CRS, c.WORK_CRS, always_xy=True).transform
+    wim = json.loads((c.DATA_DIR / "watercourses_wim.geojson").read_text())["features"]
+    lines = unary_union([transform(to_mga, shape(f["geometry"])) for f in wim if f["properties"]["kind"] == "watercourse"])
+    errs, worst = [], 0.0
+    for f in json.loads(path.read_text())["features"]:
+        p = f["properties"]
+        d = transform(to_mga, Point(f["geometry"]["coordinates"])).distance(lines)
+        if d < ON_WATERCOURSE_M - DIST_TOLERANCE_M:
+            errs.append(f"candidate {p['id']} is {d:.1f} m from a mapped watercourse")
+        stored = p.get("dist_watercourse_m")
+        if stored is not None:
+            worst = max(worst, abs(stored - d))
+            if abs(stored - d) > DIST_TOLERANCE_M:
+                errs.append(f"candidate {p['id']}: stored watercourse distance {stored} m, actual {d:.1f} m")
+    print(f"  ok candidates vs WIM watercourses: worst distance mismatch {worst:.1f} m")
+    return errs[:20] + ([f"... and {len(errs) - 20} more"] if len(errs) > 20 else [])
 
 
 def main() -> int:
@@ -105,6 +143,8 @@ def main() -> int:
         hits = sorted({m.group(0) for m in LOTPLAN_RE.finditer(path.read_text(encoding="utf-8"))})
         if hits:
             errors.append(f"{path.name}: lot/plan-shaped values found ({len(hits)}), e.g. {hits[0][:2]}…")
+
+    errors += check_candidates_vs_watercourses()
 
     tracked = subprocess.run(["git", "ls-files", "--", "config.local.json", "**/config.local.json"],
                              cwd=c.PROJECT_DIR, capture_output=True, text=True).stdout.strip()
