@@ -10,7 +10,7 @@ import {
 } from '../js/sitefinder.js';
 
 // fixtures below are sized for a 1 ML reference pond (logic tests, not defaults)
-const V = { ...assumptionValues(ASSUMPTIONS), sf_reference_pond_ML: 1 };
+const V = { ...assumptionValues(ASSUMPTIONS), sf_reference_pond_ML: 1, runoff_pasture: 0.08 };
 const S = Object.fromEntries(Object.entries(SITEFINDER_SETTINGS).map(([k, x]) => [k, x.value]));
 const site = (over = {}) => ({
   id: 1, catchment_m2: 30000, sealed_m2: 0, gravel_m2: 0, rail_m2: 0, dist_road_m: 20, dist_watercourse_m: 400,

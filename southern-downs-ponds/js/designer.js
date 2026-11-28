@@ -10,6 +10,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const money = (v) => (Number.isFinite(v) ? `$${Math.round(v).toLocaleString('en-AU')}` : '–');
 const f1 = (v) => (Math.round(v * 10) / 10).toLocaleString('en-AU');
 
+function valueNote(v, s, basis) {
+  if (s.value_basis !== 'growth') return `Extra green days valued as ${esc(basis.toLowerCase())} at ${f1(v.stocking_head_per_ha)} head/ha.`;
+  const g = [v.growth_summer, v.growth_autumn, v.growth_winter, v.growth_spring].join('/');
+  return `Extra green days valued as pasture grown (${g} kg DM/ha/day by season, ${Math.round(v.grazing_utilisation * 100)}% eaten), ` +
+    `priced as hay at $${v.hay_price_normal}/t, or $${v.hay_price_drought}/t in dry spells.`;
+}
+
 // Which assumption groups appear as designer input sections, in order.
 const INPUT_GROUPS = ['Pond', 'Tank and pumps', 'Power', 'Control', 'Soil and pasture', 'Runoff (daily model)', 'Value of a green day', 'Costs'];
 
@@ -184,7 +191,11 @@ export function createDesigner(root, handlers) {
           <dt>Lost to evaporation</dt><dd class="num">${f1(sum.evapMLPerYr)} ML / yr <small>(+ ${f1(sum.seepMLPerYr)} seepage)</small></dd>
           <dt>Applied to pasture</dt><dd class="num">${f1(sum.appliedMLPerYr)} ML / yr</dd>
         </dl>
-        <p class="note">Green days valued as ${esc(basis.toLowerCase())} at ${f1(values.stocking_head_per_ha)} head/ha. Prices are unconfirmed (see Costs and Value). Soil organic matter is fixed until Stage 4.</p>
+        ${ctx.leaky ? `<p class="note sensitivity"><strong>If it leaked like the gully ponds</strong> (${Math.round(ctx.gullySeepage)} mm/day instead of ${f1(values.seepage_mm_day)}):
+          ${Math.round(ctx.leaky.extraGreenPerYr)} extra green days / yr, reliability ${Math.round(ctx.leaky.reliabilityPct)}%, ${f1(ctx.leaky.seepMLPerYr)} ML / yr lost to seepage.
+          A well-compacted clay floor and batters matter.</p>` : ''}
+        <p class="note">${valueNote(values, settings, basis)}
+          Prices and growth rates are unconfirmed (see Value and Costs). Soil organic matter is fixed until Stage 4.</p>
       </article>`;
     const costs = root.querySelector('[data-costs]');
     if (costs) {
@@ -204,14 +215,16 @@ export function createDesigner(root, handlers) {
     if (!report) return;
     const d = report.drawdown;
     root.querySelector('[data-calibration]').innerHTML = `
-      <p><strong>Fill:</strong> 10 mm in a day on wet ground into the ${esc(report.pond)} (${f1(report.capacity)} m³):</p>
-      <ul>${report.fill.map((x) => `<li>${f1(x.catchment_ha)} ha catchment → <strong>${f1(x.wet)} m³</strong> (drawn-out drizzle ${f1(x.drizzle)} m³; dry ground ${f1(x.dry)} m³)</li>`).join('')}</ul>
-      <p>So 10 mm on wet ground roughly fills it from 1–1.5 ha, and light rain doesn't, as observed.</p>
-      <p><strong>Drawdown:</strong> with no rain, evaporation and seepage alone would empty it in about <strong>${d.summerDays} days in summer</strong>
-        (${d.winterDays} in winter), against the observed month. The missing ~${f1(d.extraM3PerDaySummer)} m³/day is about
-        ${Math.round(d.extraM3PerDaySummer * 1000 / 50)} cattle drinking, or seepage of ~${Math.round(d.extraM3PerDaySummer / 57 * 1000)} mm/day through the gully walls.
-        Set <em>Stock drinking</em> or <em>Seepage</em> under Pond to match your situation.</p>
-      <p><strong>Yearly pasture runoff</strong> from the daily model: <strong>${f1(report.annualPastureRunoff * 100)}%</strong> of rain (the site-finder uses ${f1(ctx.values.runoff_pasture * 100)}%).</p>`;
+      <p><strong>Fill.</strong> Into the ${esc(report.pond)} (${f1(report.capacity)} m³), on wet ground:</p>
+      <ul>${report.fill.map((x) => `<li>${f1(x.catchment_ha)} ha: 10 mm within a couple of hours → <strong>${f1(x.burst)} m³</strong>;
+        10 mm spread over a summer day → ${f1(x.daySummer)} m³, a winter day → ${f1(x.dayWinter)} m³; a burst on dry ground → ${f1(x.dry)} m³</li>`).join('')}</ul>
+      <p>So an intense 10 mm fills it from about 1.25–1.5 ha, while the same rain spread over a day, drizzle or dry ground doesn't, as observed.
+        Daily rain records can't show intensity, so the model assumes a seasonal share of each day's rain falls in its heaviest burst (see Runoff).</p>
+      <p><strong>Drawdown.</strong> With autumn–winter evaporation here (${f1(d.autumnPan)} mm/day pan) and ${f1(ctx.values.seepage_mm_day)} mm/day seepage, it would take
+        about <strong>${d.days} days</strong> to empty, not the month observed (no stock drinking). Emptying in ~30 days needs seepage of about
+        <strong>${Math.round(d.gullySeepage)} mm/day</strong> through the gully floor and walls, likely because the eroded gully cuts into leakier subsoil.
+        The results show what your designed pond would do with that much leakage.</p>
+      <p><strong>Yearly pasture runoff</strong> from this daily model: <strong>${f1(report.annualPastureRunoff * 100)}%</strong> of rain (the site-finder uses ${f1(ctx.values.runoff_pasture * 100)}%).</p>`;
   }
 
   return {

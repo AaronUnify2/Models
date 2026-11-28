@@ -10,7 +10,8 @@ import { battery, pumpKWhPerM3, pvKWh } from '../js/sim/energy.js';
 import { STATE, soilStep, pawCapacityMm } from '../js/sim/soil.js';
 import { simulate, summarise } from '../js/sim/engine.js';
 import { capitalCost, payback, valuePerHaDay, valuePerHeadDay } from '../js/sim/cost.js';
-import { annualPastureRunoffShare, eventRunoffM3, ownerPondGeometry } from '../js/sim/calibration.js';
+import { annualPastureRunoffShare, burstRunoffM3, eventRunoffM3, ownerPondGeometry, seepageForDays } from '../js/sim/calibration.js';
+import { burstFraction } from '../js/sim/runoff.js';
 
 const A = Object.fromEntries(Object.entries(ASSUMPTIONS).map(([k, v]) => [k, v.value]));
 const S = Object.fromEntries(Object.entries(SYSTEM_SETTINGS).map(([k, v]) => [k, v.value]));
@@ -111,9 +112,11 @@ test('pond geometry: default holds about 2.5 ML; level and volume invert', () =>
 test('runoff: nothing below the initial loss, then the continuing fraction', () => {
   assert.equal(surfaceRunoffMm(0.9, 1, 0.85), 0);
   assert.ok(Math.abs(surfaceRunoffMm(11, 1, 0.85) - 8.5) < 1e-12);
-  assert.ok(pastureRunoffMm(10, 0.9, A) > pastureRunoffMm(10, 0.3, A), 'wet ground runs off more');
-  assert.equal(pastureRunoffMm(5, 0.2, A), 0, 'light rain on dry ground gives nothing');
-  const road = catchmentRunoffM3(10, 0, { pasture: 0, sealed: 1000, gravel: 0, rail: 0 }, A);
+  assert.ok(pastureRunoffMm(30, 0.9, A, 15) > pastureRunoffMm(30, 0.3, A, 15), 'wet ground runs off more');
+  assert.equal(pastureRunoffMm(5, 0.2, A, 15), 0, 'light rain on dry ground gives nothing');
+  assert.ok(pastureRunoffMm(20, 0.9, A, 15) > pastureRunoffMm(20, 0.9, A, 196), 'the same daily total runs off more in summer (storm bursts)');
+  assert.ok(Math.abs(burstFraction(15, A) - A.burst_frac_summer) < 1e-9 && Math.abs(burstFraction(197, A) - A.burst_frac_winter) < 1e-3);
+  const road = catchmentRunoffM3(10, 0, { pasture: 0, sealed: 1000, gravel: 0, rail: 0 }, A, 196);
   assert.ok(Math.abs(road - (10 - A.il_sealed_mm) * A.cf_sealed) < 1e-9);
 });
 
@@ -181,15 +184,23 @@ test('capital cost adds up its items and payback follows the formula', () => {
 
 // ---------------------------------------------------------------- calibration (SPEC §7.7)
 
-test('calibration: 10 mm on wet ground roughly fills the 30 kL gully pond from 1–1.5 ha', () => {
+test('calibration: 10 mm within a couple of hours on wet ground roughly fills the 30 kL gully pond from 1–1.5 ha', () => {
   const g = ownerPondGeometry('big');
   assert.ok(Math.abs(g.capacity - 30) < 0.1);
   for (const c of [12500, 15000]) {
-    const q = eventRunoffM3(A, c, [10], 0.9);
+    const q = burstRunoffM3(A, c, 10, 0.9);
     assert.ok(q >= 0.6 * g.capacity && q <= 1.4 * g.capacity, `${c / 1e4} ha gives ${q.toFixed(1)} m³`);
   }
-  assert.ok(eventRunoffM3(A, 12500, [3.4, 3.3, 3.3], 0.9) < 0.25 * eventRunoffM3(A, 12500, [10], 0.9), 'drizzle does not');
-  assert.ok(eventRunoffM3(A, 12500, [10], 0.3) < 1, 'dry ground does not');
+  const burst = burstRunoffM3(A, 12500, 10, 0.9);
+  assert.ok(eventRunoffM3(A, 12500, [10], 0.9, 15) < 0.5 * burst, '10 mm spread over a summer day does not fill it');
+  assert.ok(eventRunoffM3(A, 12500, [10], 0.9, 196) < 0.1 * burst, 'nor over a winter day');
+  assert.ok(eventRunoffM3(A, 12500, [3.4, 3.3, 3.3], 0.9, 15) < 0.1 * burst, 'drizzle does not');
+  assert.ok(burstRunoffM3(A, 12500, 10, 0.3) < 1, 'dry ground does not');
+});
+
+test('calibration: emptying the gully pond in ~30 days of autumn needs far more than 1 mm/day seepage', () => {
+  const s30 = seepageForDays(A, ownerPondGeometry('big'), 2.7, 30);
+  assert.ok(s30 > 10 && s30 < 60, `gully seepage ${s30.toFixed(1)} mm/day`);
 });
 
 test('calibration: the site-finder\'s yearly pasture runoff matches the daily model', () => {
@@ -203,4 +214,13 @@ test('every Stage 3 assumption is in defaults.js with a source (no stray numbers
     assert.ok(ASSUMPTIONS[k]?.source, `${k} missing`);
   }
   assert.equal(pawCapacityMm(A), A.root_depth_mm * A.awc_fraction);
+});
+
+test('growth valuation (SPEC Stage 5 method): growth × utilisation, priced as the hay it replaces', () => {
+  const a = { ...A, growth_summer: 30, grazing_utilisation: 0.5, hay_dm_fraction: 0.88, hay_wastage: 0.15, hay_price_normal: 300, hay_price_drought: 650 };
+  const expected = (30 * 0.5) / 0.88 / 0.85 / 1000 * 300;
+  assert.ok(Math.abs(valuePerHaDay(a, 'growth', false, 15) - expected) < 1e-9);
+  assert.ok(valuePerHaDay(a, 'growth', true, 15) > valuePerHaDay(a, 'growth', false, 15), 'drought hay is dearer');
+  assert.ok(valuePerHaDay(a, 'growth', false, 196) < valuePerHaDay(a, 'growth', false, 15), 'winter grows less');
+  assert.equal(S.value_basis, 'growth', 'growth is the default basis');
 });

@@ -1,16 +1,17 @@
 // Checks the pond and runoff modules against the owner's two hand-dug
 // gully ponds on heavy clay (SPEC §7.7). No DOM.
 //
-// Observations: ~10 mm of heavy rain in a day fills a pond from empty, but
-// only once the ground is flowing (light, drawn-out rain doesn't); with no
-// rain a pond holds water for about a month. Rough sizes (Nov 2026):
+// Observations (owner, Nov 2026): about 10 mm falling within a couple of hours
+// fills a pond from empty once the ground is flowing; 10 mm spread over a day,
+// or drizzle, doesn't. No stock drink from them. The last time they dried out
+// (autumn into winter) it took about a month. Rough sizes:
 //   big:   ~30 kL, about 2 m × 12 m at the surface, 0.5–2 m deep
 //   small: ~20 kL, about 40 m² at the surface, about 0.5 m deep
 // These ponds sit in a gully line that may be a watercourse: the model only
 // validates against them; they are not compliant examples.
 
 import { pondGeometry } from './pond.js';
-import { pastureRunoffMm } from './runoff.js';
+import { pastureBurstRunoffMm, pastureRunoffMm } from './runoff.js';
 import { STATE, cropFactor, pastureState, pawCapacityMm, soilStep } from './soil.js';
 
 // Depth that makes a pond of this shape hold `targetM3`.
@@ -34,10 +35,29 @@ export function ownerPondGeometry(key) {
   return pondGeometry({ ...p.shape, depth_m: solveDepth(p.shape, p.capacity) });
 }
 
-// Runoff (m³) from a pasture catchment for a sequence of daily rains on soil
-// of the given wetness (held constant: a short event).
-export function eventRunoffM3(a, catchment_m2, rains, wetness) {
-  return rains.reduce((t, r) => t + (pastureRunoffMm(r, wetness, a) * catchment_m2) / 1000, 0);
+// Runoff (m³) from a pasture catchment for one intense burst of rain.
+export const burstRunoffM3 = (a, catchment_m2, burstMm, wetness) => (pastureBurstRunoffMm(burstMm, wetness, a) * catchment_m2) / 1000;
+
+// Runoff (m³) for a sequence of daily rain totals on a given day of year.
+export function eventRunoffM3(a, catchment_m2, rains, wetness, doy) {
+  return rains.reduce((t, r) => t + (pastureRunoffMm(r, wetness, a, doy) * catchment_m2) / 1000, 0);
+}
+
+// Mean pan evaporation (mm/day) over a range of days of year, from the record.
+export function meanPan(climate, doyFrom, doyTo) {
+  let t = 0, n = 0;
+  for (let i = 0; i < climate.n; i++) if (climate.doy[i] >= doyFrom && climate.doy[i] <= doyTo) { t += climate.pan[i]; n++; }
+  return n ? t / n : 0;
+}
+
+// Seepage (mm/day over the wetted area) that empties the pond in `days`.
+export function seepageForDays(a, geometry, panMmPerDay, days) {
+  let lo = 0, hi = 500;
+  for (let k = 0; k < 50; k++) {
+    const mid = (lo + hi) / 2;
+    if (drawdownDays({ ...a, seepage_mm_day: mid }, geometry, panMmPerDay) > days) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 // Days for a full pond to empty with no rain, from evaporation and seepage
@@ -69,7 +89,7 @@ export function annualPastureRunoffShare(climate, a) {
   let theta = 0.5 * paw, runoff = 0, rain = 0;
   for (let i = 0; i < climate.n; i++) {
     const r = climate.rain[i];
-    const q = pastureRunoffMm(r, theta / paw, a);
+    const q = pastureRunoffMm(r, theta / paw, a, climate.doy[i]);
     theta = soilStep(theta, paw, r - q, climate.pan[i] * cropFactor(climate.doy[i], a), a.et_stress_point).theta;
     runoff += q;
     rain += r;
@@ -81,22 +101,22 @@ export function annualPastureRunoffShare(climate, a) {
 export function calibrationReport(a, climate) {
   const big = ownerPondGeometry('big');
   const catchments = [10000, 12500, 15000];
+  // autumn into winter: April to July
+  const autumnPan = climate ? meanPan(climate, 90, 211) : 2.5;
   return {
     pond: OWNER_PONDS.big.label,
     capacity: big.capacity,
     fill: catchments.map((c) => ({
       catchment_ha: c / 1e4,
-      wet: eventRunoffM3(a, c, [10], 0.9),
-      drizzle: eventRunoffM3(a, c, [3.4, 3.3, 3.3], 0.9),
-      dry: eventRunoffM3(a, c, [10], 0.3),
+      burst: burstRunoffM3(a, c, 10, 0.9),               // 10 mm within a couple of hours, wet ground
+      daySummer: eventRunoffM3(a, c, [10], 0.9, 15),     // 10 mm spread over a summer day
+      dayWinter: eventRunoffM3(a, c, [10], 0.9, 196),    // 10 mm over a winter day
+      dry: burstRunoffM3(a, c, 10, 0.3),                 // a 10 mm burst on dry ground
     })),
     drawdown: {
-      summerPan: 7, winterPan: 2.5,
-      summerDays: drawdownDays(a, big, 7),
-      winterDays: drawdownDays(a, big, 2.5),
-      // extra loss needed to empty it in ~30 days, and what that means in cattle
-      extraM3PerDaySummer: extraLossForDays(a, big, 7, 30),
-      extraM3PerDayWinter: extraLossForDays(a, big, 2.5, 30),
+      autumnPan,
+      days: drawdownDays(a, big, autumnPan),
+      gullySeepage: seepageForDays(a, big, autumnPan, 30), // mm/day that empties it in ~30 days
     },
     annualPastureRunoff: climate ? annualPastureRunoffShare(climate, a) : null,
   };

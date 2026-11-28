@@ -192,12 +192,17 @@ async function boot() {
     const st = store.get();
     if (!st.pond) return;
     const run = simulate(climate, st.values, st.system, { mix: st.pond.mix });
-    const sum = summarise(run, st.values, (dr) => valuePerHaDay(st.values, st.system.value_basis, dr));
+    const value = (dr, doy) => valuePerHaDay(st.values, st.system.value_basis, dr, doy);
+    const sum = summarise(run, st.values, value);
     const cost = capitalCost(st.values, run.geometry);
     const irr = setPondOnMap(map, st.pond, run.geometry, st.values.irrigated_area_ha);
     if (!st.pond.irr) st.pond.irr = irr;
-    designer.update({ run, sum, cost, values: st.values, settings: st.system, pond: st.pond });
-    designer.calibration(calibrationReport(st.values, climate));
+    // sensitivity: the same pond if it leaked like the owner's gully ponds
+    const cal = calibrationReport(st.values, climate);
+    const leakyValues = { ...st.values, seepage_mm_day: cal.drawdown.gullySeepage };
+    const leaky = summarise(simulate(climate, leakyValues, st.system, { mix: st.pond.mix }), leakyValues, value);
+    designer.update({ run, sum, cost, values: st.values, settings: st.system, pond: st.pond, leaky, gullySeepage: cal.drawdown.gullySeepage });
+    designer.calibration(cal);
   }
   const scheduleSim = () => { clearTimeout(simTimer); simTimer = setTimeout(runSim, 60); };
 

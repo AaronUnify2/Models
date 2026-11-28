@@ -124,10 +124,11 @@ export const ASSUMPTIONS = {
     source: 'SILO DataDrill, -28.15, 151.80 (data/climate_summary.json).',
   },
   runoff_pasture: {
-    value: 0.08, unit: 'fraction', min: 0.02, max: 0.3, step: 0.01,
+    value: 0.025, unit: 'fraction', min: 0.01, max: 0.3, step: 0.005,
     label: 'Pasture runoff (yearly)', group: 'Runoff (yearly estimate)',
-    note: 'Share of a year\'s rain that runs off grazed clay pasture. The calibrated daily runoff model (Stage 3) gives 8.0% ' +
-      'over 1990–2026 at this site. It rests on rough observations of the owner\'s ponds, so treat it as approximate.',
+    note: 'Share of a year\'s rain that runs off grazed clay pasture. The calibrated daily runoff model gives 2.4% over 1990–2026 here, ' +
+      'because pasture only runs off in intense bursts on wet ground (as the owner observes). It leans on the burst-share assumptions, so treat it as approximate; ' +
+      'catchment-scale figures for the Condamine are a few percent.',
     source: 'Calibrated daily model, Stage 3 (js/sim/calibration.js); SPEC §7.7.',
   },
   runoff_sealed: {
@@ -245,10 +246,17 @@ export const ASSUMPTIONS = {
     note: 'Share of rain beyond the initial loss that runs off wet pasture.', source: 'SPEC §7.1 (0.15–0.35); calibrated (SPEC §7.7).' },
   cf_pasture_dry: { value: 0.15, unit: 'fraction', min: 0.05, max: 0.35, step: 0.01, label: 'Pasture runoff fraction (dry)', group: 'Runoff (daily model)',
     note: 'Share of rain beyond the initial loss that runs off dry pasture.', source: 'SPEC §7.1 (0.15).' },
-  intense_day_mm: { value: 10, unit: 'mm', min: 5, max: 50, step: 1, label: 'Intense day threshold', group: 'Runoff (daily model)',
-    note: 'Daily totals cannot tell a downpour from drizzle. Days with at least this much rain get the boost below.', source: 'SPEC §7.7.' },
-  intense_boost: { value: 1.15, unit: '×', min: 1, max: 2, step: 0.05, label: 'Intense day boost', group: 'Runoff (daily model)',
-    note: 'Multiplies the pasture runoff fraction on intense days (capped at 0.95).', source: 'SPEC §7.7; calibrated.' },
+  burst_frac_summer: { value: 0.6, unit: 'fraction', min: 0.2, max: 1, step: 0.05, label: 'Heaviest burst share (summer)', group: 'Runoff (daily model)',
+    note: 'SILO rain is daily only, but pasture runs off only when rain comes hard. This is the share of a summer day\'s rain assumed to fall in its heaviest ' +
+      'couple of hours (summer storms are short and convective). Pasture runoff is worked out on that burst.',
+    source: 'Judgement; calibrated with the owner\'s observation (SPEC §7.7): ~10 mm within a couple of hours fills the gully ponds, 10 mm over a day doesn\'t.' },
+  burst_frac_winter: { value: 0.3, unit: 'fraction', min: 0.1, max: 1, step: 0.05, label: 'Heaviest burst share (winter)', group: 'Runoff (daily model)',
+    note: 'The same for mid-winter, when rain is frontal and drawn out. Varies smoothly between summer and winter.',
+    source: 'Judgement; see summer value.' },
+  intense_day_mm: { value: 10, unit: 'mm', min: 5, max: 50, step: 1, label: 'Intense burst threshold', group: 'Runoff (daily model)',
+    note: 'Bursts of at least this much rain get the boost below: the ground is flowing.', source: 'SPEC §7.7 (owner: ~10 mm within a couple of hours).' },
+  intense_boost: { value: 1.15, unit: '×', min: 1, max: 2, step: 0.05, label: 'Intense burst boost', group: 'Runoff (daily model)',
+    note: 'Multiplies the pasture runoff fraction for intense bursts (capped at 0.95).', source: 'SPEC §7.7; calibrated.' },
   subsurface_fraction: { value: 0.3, unit: 'fraction', min: 0, max: 1, step: 0.05, label: 'Delayed seepage into the gully', group: 'Runoff (daily model)',
     note: 'Share of the catchment\'s deep drainage (rain the soil can\'t hold, so only after wet spells) that seeps out into the gully over the next few days ("getting the ground flowing").',
     source: 'SPEC §7.7; placeholder.' },
@@ -347,6 +355,19 @@ export const ASSUMPTIONS = {
   agistment_head_week: { value: 8, unit: '$/head/week', min: 2, max: 40, step: 0.5, label: 'Agistment rate', group: 'Value of a green day', placeholder: true, as_at: '2026-11',
     note: 'Southern QLD: weaners and dry stock ~$5–8, cow-calf units $8–10+ per head per week; rates rise when agistment is scarce in drought.',
     source: 'Beef Central (May 2025); NSW Local Land Services (Jun 2022); farm agistment guides.' },
+  growth_summer: { value: 30, unit: 'kg DM/ha/day', min: 0, max: 120, step: 1, label: 'Pasture growth, summer', group: 'Value of a green day', placeholder: true,
+    note: 'Growth on a green irrigated day, December–February. Valued as the hay it replaces. Irrigated improved pastures can grow far more; native pasture less.',
+    source: 'SPEC Stage 5 placeholder; Darling Downs rates still to research.' },
+  growth_autumn: { value: 20, unit: 'kg DM/ha/day', min: 0, max: 120, step: 1, label: 'Pasture growth, autumn', group: 'Value of a green day', placeholder: true,
+    note: 'March–May.', source: 'SPEC Stage 5 placeholder.' },
+  growth_winter: { value: 5, unit: 'kg DM/ha/day', min: 0, max: 120, step: 1, label: 'Pasture growth, winter', group: 'Value of a green day', placeholder: true,
+    note: 'June–August (summer-growing pastures are mostly cold-dormant).', source: 'SPEC Stage 5 placeholder.' },
+  growth_spring: { value: 25, unit: 'kg DM/ha/day', min: 0, max: 120, step: 1, label: 'Pasture growth, spring', group: 'Value of a green day', placeholder: true,
+    note: 'September–November.', source: 'SPEC Stage 5 placeholder.' },
+  grazing_utilisation: { value: 0.5, unit: 'fraction', min: 0.2, max: 0.8, step: 0.05, label: 'Grazing utilisation', group: 'Value of a green day',
+    note: 'Share of growth eaten; the rest stays as cover and builds soil.', source: 'SPEC Stage 5 (50%).' },
+  hay_dm_fraction: { value: 0.88, unit: 'fraction', min: 0.8, max: 0.95, step: 0.01, label: 'Hay dry-matter content', group: 'Value of a green day',
+    note: 'Hay is about 85–90% dry matter, so replacing 1 kg of grazed dry matter takes a little more than 1 kg of hay.', source: 'Typical baled hay.' },
   drought_trigger_days: { value: 30, unit: 'days', min: 7, max: 120, step: 1, label: 'Drought pricing after', group: 'Value of a green day',
     note: 'Drought hay prices apply once the unirrigated paddock has been dormant this many days.', source: 'SPEC §8.1 (30 days).' },
 
@@ -415,8 +436,10 @@ export const SYSTEM_SETTINGS = {
     label: 'Control logic', note: 'Smart irrigates only when soil water is low and skips after rain (SPEC §5).' },
   tank_overflow: { value: 'none', options: { none: 'None (transfer pump stops when full)', dry_patch: 'Dry patch' },
     label: 'Tank overflow', note: 'Overflow back to the pond is not allowed: connected storages break the 5 ML rule (SPEC §2).' },
-  value_basis: { value: 'lower', options: { lower: 'Lower of feed or agistment', feed: 'Feed (hay) only', agistment: 'Agistment only' },
-    label: 'Value a green day as', note: 'SPEC §8.1.' },
+  value_basis: { value: 'growth',
+    options: { growth: 'Pasture grown, priced as hay', lower: 'Stocking rate: lower of feed or agistment', feed: 'Stocking rate: feed (hay)', agistment: 'Stocking rate: agistment' },
+    label: 'Value a green day as',
+    note: 'Default (as in SPEC Stage 5): what the green paddock grows, valued as the hay it replaces. The stocking-rate options are SPEC §8.1, which values a green hectare at the dryland stocking rate.' },
 };
 
 // The site-finder keeps the best site within this radius (non-maximum suppression).

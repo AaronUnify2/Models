@@ -76,11 +76,12 @@ export function simulate(climate, a, s, site, opts = {}) {
     frosts += fr - frostRing[i % 7];
     frostRing[i % 7] = fr;
     rainRing[i % 8] = rain;
-    const pet = pan * cropFactor(climate.doy[i], a);
+    const doy = climate.doy[i];
+    const pet = pan * cropFactor(doy, a);
 
     // 1. baseline paddock (also the catchment's wetness)
     const wCatch = base.theta / paw;
-    const runoffB = pastureRunoffMm(rain, wCatch, a);
+    const runoffB = pastureRunoffMm(rain, wCatch, a, doy);
     const baseFlow = stepZone(base, rain - runoffB, pet, frosts, a);
     stateB[i] = base.state;
     out.thetaB[i] = base.theta;
@@ -89,7 +90,7 @@ export function simulate(climate, a, s, site, opts = {}) {
     // 2. pond inflow
     const area0 = geo.surfaceAt(V);
     const wetted0 = geo.wettedAt(V);
-    const runoff = catchmentRunoffM3(rain, wCatch, mix, a);
+    const runoff = catchmentRunoffM3(rain, wCatch, mix, a, doy);
     const direct = (rain / 1000) * area0;
     // delayed seepage: part of the catchment's deep drainage (water the soil
     // can't hold, so only after wet spells) reaches the gully over a few days
@@ -152,12 +153,12 @@ export function simulate(climate, a, s, site, opts = {}) {
 
     // 6. irrigated paddock (and the dry patch, if used)
     const irrMm = (irrigation * a.irrigation_efficiency / areaM2) * 1000;
-    const runoffI = pastureRunoffMm(rain, irr.theta / paw, a);
+    const runoffI = pastureRunoffMm(rain, irr.theta / paw, a, doy);
     stepZone(irr, rain - runoffI + irrMm, pet, frosts, a);
     stateI[i] = irr.state;
     if (s.tank_overflow === 'dry_patch') {
       const pMm = (overflow / a.dry_patch_m2) * 1000;
-      stepZone(patch, rain - pastureRunoffMm(rain, patch.theta / paw, a) + pMm, pet, frosts, a);
+      stepZone(patch, rain - pastureRunoffMm(rain, patch.theta / paw, a, doy) + pMm, pet, frosts, a);
     }
 
     out.pondV[i] = V; out.tankV[i] = T; out.soc[i] = soc; out.thetaI[i] = irr.theta;
@@ -169,7 +170,7 @@ export function simulate(climate, a, s, site, opts = {}) {
   return { ...out, stateI, stateB, drought, systemDry, geometry: geo, paw, n, climate };
 }
 
-// Yearly and whole-record summaries (SPEC §7.6, §8 target). `valuePerHaDay(drought)` from cost.js.
+// Yearly and whole-record summaries (SPEC §7.6, §8 target). `valuePerHaDay(drought, doy)` from cost.js.
 export function summarise(run, a, valuePerHaDay) {
   const { climate, n } = run;
   const years = new Map();
@@ -201,7 +202,7 @@ export function summarise(run, a, valuePerHaDay) {
     if (gI && !gB && run.stateB[i] !== STATE.FROST) {
       r.extraGreen++;
       extraGreenAll++;
-      if (valuePerHaDay) r.value += valuePerHaDay(run.drought[i] === 1) * a.irrigated_area_ha;
+      if (valuePerHaDay) r.value += valuePerHaDay(run.drought[i] === 1, climate.doy[i]) * a.irrigated_area_ha;
     }
     deliveredAll += run.irrigation[i];
     if (run.drought[i]) { deliveredDry += run.irrigation[i]; dryDays++; }

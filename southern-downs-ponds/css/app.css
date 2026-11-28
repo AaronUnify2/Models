@@ -526,7 +526,9 @@ input[type='range']:disabled { opacity: 0.4; cursor: not-allowed; }
 .badge--pass { color: var(--soil-live); background: color-mix(in srgb, var(--soil-live) 12%, transparent); }
 .badge--fail { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .badge--pass strong, .badge--fail strong { color: var(--text); }
-.results dd small, .results dd small { color: var(--text-dim); }
+.results dd small { color: var(--text-dim); }
+.sensitivity { padding: 8px 10px; border-radius: 8px; background: var(--panel-hover); }
+.sensitivity strong { color: var(--text); font-weight: 600; }
 
 .designer__charts { margin: 4px 0 14px; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
