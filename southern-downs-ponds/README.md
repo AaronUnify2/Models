@@ -5,7 +5,7 @@ and rail drainage in the Southern Downs, QLD. A solar pump, tank and
 sprinklers carry that water into dry spells to keep pasture alive, so the
 soil builds organic matter over time. The full spec is in [SPEC.md](SPEC.md).
 
-**Status:** Stages 1 (the map) and 2 (the site-finder) are done. Stage 3 (pond designer and simulation) is next.
+**Status:** Stages 1 (the map), 2 (the site-finder) and 3 (pond designer and daily simulation) are done. Stage 4 (timeline, soil feedback, multiple ponds) is next.
 
 Personal exploration only, not a council or regulatory tool. The water rules
 and all prices are **unconfirmed placeholders**, adjustable in the app.
@@ -99,6 +99,38 @@ Limits worth knowing: about 30% of the area has only coarse 30 m elevation, so
 sites there are dimmed and marked "≈ approximate"; drainage points are
 estimates that need on-ground checking; yearly runoff coefficients (pasture in
 particular) are screening placeholders until Stage 3 calibrates the daily model.
+
+## How the simulation works (Stage 3)
+
+`js/sim/` holds pure functions (no DOM), tested with `node --test`. For one pond
+it runs every day of the SILO record (1990 to yesterday, about 13,500 days, in
+~30 ms) for the system and an unirrigated baseline paddock on the same weather:
+
+- **Pond**: a truncated pyramid from surface area, depth, batter and shape, so the
+  water surface shrinks as it drains. In: runoff by surface (sealed, gravel, rail,
+  pasture) with wetness-dependent initial losses and an intense-day boost, delayed
+  seepage from the catchment's deep drainage, and rain on the water surface.
+  Out: evaporation (pan × 0.8 × current surface), seepage over the wetted area,
+  stock drinking, pumping and spill.
+- **Energy**: PV from daily radiation, a battery carried between days, and pump
+  energy from head and efficiency. The transfer pump runs first, then the
+  sprinkler pump.
+- **Soil and pasture**: a bucket per zone; green above 50% of plant-available
+  water, dormant after more than 14 days below 20%. Frost dormancy (3 of the last
+  7 days below 2 °C) is counted separately and never against the system.
+- **Control**: Smart (irrigate below 50% of PAW, top up to 80%, skip after more
+  than 5 mm in 2 days) or Simple.
+- **Results**: survival target (zero drought-kill days across the record) and
+  reliability, value of extra green days (with drought hay prices during dry
+  spells), capital cost with researched prices (still unconfirmed), payback.
+
+**Calibration** (`js/sim/calibration.js`, SPEC §7.7): 10 mm on wet ground roughly
+fills the owner's 30 kL gully pond from 1–1.5 ha of catchment, while drizzle and
+dry ground don't. The calibrated daily model's yearly pasture runoff (8.0%)
+matches the site-finder's coefficient. The observed one-month drawdown can't be
+explained by evaporation and 1 mm/day seepage (~7 months in summer): it implies
+stock drinking or much higher seepage through the gully walls, so both are
+adjustable.
 
 ## Data credits
 
