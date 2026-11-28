@@ -138,7 +138,7 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
     const m = window.__map;
     return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;
   }, id);
-  const firstLayer = { design: 'irrigated-', sites: 'sites-circle', 'drain-points': 'drain-points', flowacc: 'flowacc', soils: 'soils-', imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
+  const firstLayer = { design: 'irrigated-', sites: 'sites-circle', 'drain-points': 'drain-points', flowacc: 'flowacc', soils: 'soils-', region: 'region-', imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
     'topo-water': 'topo-water', 'wim-unmapped': 'wim-unmapped', 'wim-drainage': 'wim-drainage', wim: 'wim-line', parcels: 'parcels-',
     roads: 'roads', rail: 'rail', aoi: 'aoi-' };
   await page.$eval('details.more-layers', (el) => { el.open = true; });

@@ -25,7 +25,7 @@ export function createMap({ container, aoi, onReady }) {
     fitBoundsOptions: { padding: framePadding() },
     maxBounds: padBounds(aoi.bbox, 0.08),
     maxZoom: DISPLAY.maxZoom,
-    minZoom: 11,
+    minZoom: AREA_MIN_ZOOM,
     attributionControl: { compact: true },
     dragRotate: true,
     pitchWithRotate: true,
@@ -47,7 +47,19 @@ export function framePadding() {
   return { top: 40, bottom: 40, left, right };
 }
 
-function padBounds([a, b, c, d], f) {
+// The map is held to the Cunningham area; the region-wide layer lifts that.
+export const AREA_MIN_ZOOM = 11;
+export function setRegionView(map, aoi, on) {
+  if (on) {
+    map.setMinZoom(7);
+    map.setMaxBounds(null);
+  } else {
+    map.setMaxBounds(padBounds(aoi.bbox, 0.08));
+    map.setMinZoom(AREA_MIN_ZOOM);
+  }
+}
+
+export function padBounds([a, b, c, d], f) {
   const dx = (c - a) * f, dy = (d - b) * f;
   return [[a - dx * 4, b - dy * 4], [c + dx * 4, d + dy * 4]];
 }

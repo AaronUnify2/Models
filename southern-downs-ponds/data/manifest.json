@@ -203,6 +203,15 @@
       "fetched": "2026-11-28",
       "notes": "Cattle numbers for Southern Downs (R); 2015-16 gives the upper end of the herd range."
     },
+    "region/sites.json": {
+      "title": "Region-wide pond sites (5 m site-finder)",
+      "source": "Site-finder (find_sites.py) on the QLD DEM resampled to 5 m, in 5 km tiles",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Default site-finder settings; 43 of 267 sites have no LiDAR (30 m elevation) and are approximate.",
+      "features": 267
+    },
     "roads.geojson": {
       "title": "Roads",
       "source": "QLD Roads and Tracks, layer 10",

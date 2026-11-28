@@ -14,7 +14,7 @@ import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import {
-  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
+  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, setRegionView,
   enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
   startPulse, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
@@ -229,7 +229,13 @@ async function boot() {
       }).catch((err) => { regionLoaded = null; toast('Could not load the region-wide sites.'); throw err; });
     }
     const b = await regionLoaded;
+    if (!store.get().visible.region) return;
+    setRegionView(map, aoi, true);
     map.fitBounds(b, { padding: framePadding(), bearing: 0, pitch: 0, duration: 1200 });
+  }
+  function hideRegion() {
+    map.fitBounds(aoi.bbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 900 });
+    map.once('moveend', () => { if (!store.get().visible.region) setRegionView(map, aoi, false); });
   }
 
   // ---------------------------------------------------------------- react to state
@@ -240,7 +246,7 @@ async function boot() {
       if (s.visible[id] !== prev.visible[id]) {
         updateRowState(list, id, s.visible[id]);
         if (ready) applyVisibility(map, id);
-        if (id === 'region' && s.visible[id]) showRegion();
+        if (id === 'region' && ready) (s.visible[id] ? showRegion() : hideRegion());
       }
     }
     for (const id of Object.keys(s.opacity)) {
