@@ -217,9 +217,12 @@ export const ASSUMPTIONS = {
   },
   // ================================================================ STAGE 3: one pond and its system
   // ---------------------------------------------------------------- pond
-  pond_surface_area_m2: { value: 1520, unit: 'm²', min: 50, max: 6000, step: 10, label: 'Pond surface area (full)', group: 'Pond',
-    note: 'Water surface when full. With 2.5 m depth and 1:3 batters this holds about 2.5 ML.',
+  pond_size_ML: { value: 2.5, unit: 'ML', min: 0.25, max: 10, step: 0.25, label: 'Pond size', group: 'Pond',
+    note: 'How much the pond holds when full. The surface area follows from this, the depth, the batter slope and the shape.',
     source: 'Owner\'s default pond size (2.5 ML), Nov 2026.' },
+  pond_surface_area_m2: { value: 1520, unit: 'm²', min: 50, max: 6000, step: 10, label: 'Pond surface area (full)', group: 'Pond', derived: true,
+    note: 'Water surface when full. Worked out from the pond size, depth, batter and shape; shown for reference.',
+    source: 'Derived from pond size.' },
   pond_depth_m: { value: 2.5, unit: 'm', min: 0.5, max: 5, step: 0.1, label: 'Pond depth', group: 'Pond',
     note: 'Maximum water depth. Deeper ponds lose less to evaporation per ML stored.', source: 'Judgement for a dug off-stream pond.' },
   pond_batter: { value: 3, unit: 'H:1V', min: 0, max: 5, step: 0.25, label: 'Batter slope', group: 'Pond',
@@ -461,6 +464,38 @@ export const ASSUMPTIONS = {
   sprinkler_spacing_m: { value: 18, unit: 'm', min: 6, max: 40, step: 1, label: 'Sprinkler spacing', group: 'Costs',
     note: 'Heads needed = irrigated area ÷ spacing².', source: 'Typical impact sprinkler layout.' },
 };
+
+// ---------------------------------------------------------------- pond score (owner-confirmed weights)
+Object.assign(ASSUMPTIONS, {
+  score_w_water: { value: 50, unit: 'pts', min: 0, max: 100, step: 5, label: 'Score weight: Water', group: 'Pond score',
+    note: 'Share of the pond score from survival reliability (the share of years with no drought-kill days).', source: 'Owner, Nov 2026.' },
+  score_w_pasture: { value: 30, unit: 'pts', min: 0, max: 100, step: 5, label: 'Score weight: Pasture', group: 'Pond score',
+    note: 'Share of the score from extra green days (75%) and organic matter gained (25%).', source: 'Owner, Nov 2026.' },
+  score_w_money: { value: 20, unit: 'pts', min: 0, max: 100, step: 5, label: 'Score weight: Money', group: 'Pond score',
+    note: 'Share of the score from value for money: yearly value ÷ yearly cost (capital spread over its life, plus upkeep), full marks at 1.', source: 'Owner, Nov 2026.' },
+  score_green_days_full: { value: 150, unit: 'days/yr', min: 30, max: 365, step: 5, label: 'Pasture full marks at', group: 'Pond score',
+    note: 'Extra green days a year that earn full marks for the pasture part.', source: 'Judgement.' },
+  score_som_gain_full: { value: 1, unit: '% gained', min: 0.1, max: 4, step: 0.1, label: 'Organic matter full marks at', group: 'Pond score',
+    note: 'Organic matter gained over the record that earns full marks.', source: 'Judgement.' },
+  asset_life_yrs: { value: 20, unit: 'years', min: 5, max: 50, step: 1, label: 'Asset life', group: 'Costs',
+    note: 'Years the capital is spread over when comparing it with yearly value.', source: 'Judgement (pumps and panels 10–25 years, earthworks longer).' },
+  optimiser_radius_m: { value: 1000, unit: 'm', min: 200, max: 5000, step: 100, label: 'Extra ponds within', group: 'Optimiser',
+    note: 'When one pond cannot keep the area alive, the optimiser adds the next-best unconnected candidate sites within this distance of the paddock.',
+    source: 'Owner, Nov 2026 (1 km).' },
+});
+
+// Progressive disclosure: which assumptions a novice sees. 'basic' are always
+// shown, 'more' sit one level down, everything else is 'advanced'.
+const LEVELS = {
+  basic: ['pond_size_ML', 'irrigated_area_ha', 'tank_kL', 'pv_W', 'battery_kWh', 'watercourse_buffer_m', 'sf_max_road_dist_m'],
+  more: ['pond_depth_m', 'pond_batter', 'seepage_mm_day', 'stock_head', 'smart_trigger', 'smart_target', 'transfer_flow_Lmin', 'pressure_flow_Lmin',
+    'sf_min_fills_per_yr', 'sf_max_catchment_ha', 'sf_max_slope_pct', 'sf_road_setback_m', 'sf_reference_pond_ML', 'max_pond_capacity_ML',
+    'hay_price_normal', 'hay_price_drought', 'growth_summer', 'growth_autumn', 'growth_winter', 'growth_spring',
+    'som_gain_rate', 'mm_per_pct_som', 'w_catchment', 'w_road', 'w_drain', 'w_landuse', 'w_slope', 'w_property'],
+};
+for (const [k, spec] of Object.entries(ASSUMPTIONS)) {
+  spec.level = LEVELS.basic.includes(k) ? 'basic' : LEVELS.more.includes(k) ? 'more' : 'advanced';
+}
 
 // On/off settings for the site-finder (not numeric assumptions).
 export const SITEFINDER_SETTINGS = {
