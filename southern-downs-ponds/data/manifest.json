@@ -1,0 +1,165 @@
+{
+  "files": {
+    "aoi.geojson": {
+      "title": "Locality boundary",
+      "source": "QLD Land Parcel Property Framework, layer 19 (Locality Boundaries)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/19",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "features": 1,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "contours_1m.geojson": {
+      "title": "Contours (1 m)",
+      "source": "Derived from QLD Elevation DEM_TimeSeries (LiDAR + SRTM fill)",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Smoothed (σ = 4 m) and simplified (0.6 m) for display; index contour every 5 m. Drawn only where LiDAR exists."
+    },
+    "contours_5m.geojson": {
+      "title": "Contours (5 m)",
+      "source": "Derived from QLD Elevation DEM_TimeSeries (LiDAR + SRTM fill)",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Smoothed (σ = 6 m) and simplified (1 m) for display; index contour every 25 m. Approximate where there is no LiDAR (see elevation_coarse.geojson)."
+    },
+    "data-raw/dem_2m.tif": {
+      "title": "Elevation (DEM)",
+      "source": "QLD Elevation DEM_TimeSeries_AllUsers ImageServer",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Resampled by the service to 2 m in EPSG:7856. LiDAR: Southern Downs 2010 Rgn (2010), covering 70% of the area; the rest is the 30 m SRTM-derived DEM.",
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "dem_hillshade.png": {
+      "title": "Hillshade",
+      "source": "Derived from QLD Elevation DEM_TimeSeries (LiDAR + SRTM fill)",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Multi-directional, vertical exaggeration 2×, 3 m pixels."
+    },
+    "elevation_coarse.geojson": {
+      "title": "Coarse elevation (no LiDAR)",
+      "source": "Derived from the QLD DEM_TimeSeries catalogue (LiDAR coverage)",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "LiDAR covers 70% of the area box."
+    },
+    "landuse.geojson": {
+      "title": "Land use (QLUMP)",
+      "source": "Queensland Land Use – Current, layer 0",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandUse/MapServer/0",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Mapping year(s) in this area: 2012.",
+      "features": 28,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "parcels.geojson": {
+      "title": "Property boundaries (cadastre)",
+      "source": "QLD Land Parcel Property Framework, layer 4 (Cadastral parcels)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/4",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Only lot/plan, parcel type and tenure are kept.",
+      "features": 224,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "rail.geojson": {
+      "title": "Railways",
+      "source": "QLD Other Transport, layer 155 (Railways [detail])",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Transportation/OtherTransport/MapServer/155",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "features": 3,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "roads.geojson": {
+      "title": "Roads",
+      "source": "QLD Roads and Tracks, layer 10",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Transportation/RoadsAndTracks/MapServer/10",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "features": 38,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "waterbodies.geojson": {
+      "title": "Water bodies (topographic)",
+      "source": "QLD Water Courses and Bodies, layers 28 (Reservoir) and 20 (Farm dam, points)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/InlandWaters/WaterCoursesAndBodies/MapServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "features": 79,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "watercourses_topo.geojson": {
+      "title": "Watercourses (topographic)",
+      "source": "QLD Water Courses and Bodies, layer 33 (Watercourse lines)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/InlandWaters/WaterCoursesAndBodies/MapServer/33",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "features": 583,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    },
+    "watercourses_wim.geojson": {
+      "title": "Mapped watercourses (regulatory)",
+      "source": "QLD Watercourse Identification Map [Water Act 2000], layers 300 (watercourse), 400 (drainage feature), 900 (unmapped)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/InlandWaters/WatercourseIdentificationMap/MapServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Under the Water Act a drainage feature is not a watercourse; 'unmapped' lines have not been assessed. Not legal advice.",
+      "features": 354,
+      "bbox": [
+        151.78837,
+        -28.19608,
+        151.8493,
+        -28.13684
+      ]
+    }
+  }
+}
