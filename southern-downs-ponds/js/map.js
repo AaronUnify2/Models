@@ -192,7 +192,7 @@ export function setTerrain3D(map, on, tok) {
 
 // ------------------------------------------------------------------ hover + click
 
-export function wireInteraction(map, { tooltip, getCtx, onPick, onSite, getPlaceHandler }) {
+export function wireInteraction(map, { tooltip, getCtx, onPick, onSite, getPlaceHandler, onPond }) {
   let hovered = null; // { source, id }
   const pickable = () => PICK_PRIORITY.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
 
@@ -236,6 +236,8 @@ export function wireInteraction(map, { tooltip, getCtx, onPick, onSite, getPlace
   map.on('click', (e) => {
     const place = getPlaceHandler?.();
     if (place) { place(e.lngLat); return; }
+    const pondHit = map.getLayer('pond-fill') ? map.queryRenderedFeatures(e.point, { layers: ['pond-fill', 'irrigated-fill'] })[0] : null;
+    if (pondHit && onPond) { onPond(pondHit.properties.id); return; }
     const feats = pick(e.point, 6);
     const site = feats.find((f) => f.layer.id.startsWith('sites-'));
     if (site && onSite) { onSite(site.properties.id); return; }
@@ -290,61 +292,76 @@ export function setSelectedParcel(map, id, prev) {
   if (id != null) map.setFeatureState({ source: 'parcels', id }, { selected: true });
 }
 
-// ------------------------------------------------------------------ pond and irrigated area
+// ------------------------------------------------------------------ ponds, paddocks, catchments (Stage 4)
 
 const M_PER_DEG_LAT = 110540;
 const mPerDegLon = (lat) => 111320 * Math.cos((lat * Math.PI) / 180);
 export function offsetLngLat([lng, lat], dx, dy) {
   return [lng + dx / mPerDegLon(lat), lat + dy / M_PER_DEG_LAT];
 }
-
-export function pondFeatures(pond, geometry, areaHa) {
-  const c = [pond.lng, pond.lat];
-  const hl = geometry.L / 2, hw = geometry.W / 2;
-  const rect = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([dx, dy]) => offsetLngLat(c, dx, dy));
-  const r = Math.sqrt((areaHa * 1e4) / Math.PI);
-  const ic = pond.irr || offsetLngLat(c, hl + r + 15, 0);
-  const ring = Array.from({ length: 65 }, (_, k) => {
-    const t = (2 * Math.PI * k) / 64;
-    return offsetLngLat(ic, r * Math.cos(t), r * Math.sin(t));
+export function circleRing(centre, r, steps = 64) {
+  return Array.from({ length: steps + 1 }, (_, k) => {
+    const t = (2 * Math.PI * k) / steps;
+    return offsetLngLat(centre, r * Math.cos(t), r * Math.sin(t));
   });
-  return {
-    pond: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [rect] } }] },
-    irrigated: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }] },
-    pipe: { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [c, ic] } }] },
-    irrCentre: ic,
-  };
+}
+// Shrink a ring towards its centre (the water surface at a lower level).
+export function scaleRing(ring, centre, k) {
+  return ring.map(([x, y]) => [centre[0] + (x - centre[0]) * k, centre[1] + (y - centre[1]) * k]);
 }
 
-const EMPTY_FC = { type: 'FeatureCollection', features: [] };
-export function setPondOnMap(map, pond, geometry, areaHa) {
-  if (!pond) {
-    for (const id of ['pond', 'irrigated', 'pond-pipe']) map.getSource(id)?.setData(EMPTY_FC);
-    return null;
-  }
-  const f = pondFeatures(pond, geometry, areaHa);
-  map.getSource('pond')?.setData(f.pond);
-  map.getSource('irrigated')?.setData(f.irrigated);
-  map.getSource('pond-pipe')?.setData(f.pipe);
-  return f.irrCentre;
+const FC = (features) => ({ type: 'FeatureCollection', features });
+const poly = (ring, props) => ({ type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [ring] } });
+const line = (coords, props) => ({ type: 'Feature', properties: props, geometry: { type: 'LineString', coordinates: coords } });
+
+/**
+ * items: [{ id, selected, ring, waterRing, irrRing, pipe, overflow, connected }]
+ */
+export function setPondsOnMap(map, items) {
+  map.getSource('pond')?.setData(FC(items.map((p) => poly(p.ring, { id: p.id, selected: p.selected }))));
+  map.getSource('pond-water')?.setData(FC(items.filter((p) => p.waterRing).map((p) => poly(p.waterRing, { id: p.id, selected: p.selected }))));
+  map.getSource('irrigated')?.setData(FC(items.filter((p) => p.irrRing).map((p) => poly(p.irrRing, { id: p.id, selected: p.selected }))));
+  map.getSource('pond-pipe')?.setData(FC(items.filter((p) => p.pipe).map((p) => line(p.pipe, { id: p.id }))));
+  map.getSource('overflow')?.setData(FC(items.filter((p) => p.overflow?.length > 1).map((p) => line(p.overflow, { id: p.id, connected: !!p.connected }))));
 }
 
-// Drag a map shape (the pond or the irrigated circle; SPEC §5).
-export function enableDrag(map, layerId, { onDrag, onDrop }) {
-  let dragging = false;
+// Only the water surfaces change during playback.
+export function setPondWater(map, items) {
+  map.getSource('pond-water')?.setData(FC(items.filter((p) => p.waterRing).map((p) => poly(p.waterRing, { id: p.id, selected: p.selected }))));
+}
+
+// A canvas drawn on the map between four lon/lat corners (catchments, heat maps).
+export function setCanvasLayer(map, id, canvas, corners, beforeId, opacity = 1) {
+  const src = map.getSource(id);
+  if (src) { src.setCoordinates(corners); src.play?.(); return; }
+  map.addSource(id, { type: 'canvas', canvas, coordinates: corners, animate: true });
+  map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-opacity': opacity, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
+    map.getLayer(beforeId) ? beforeId : undefined);
+}
+export function removeCanvasLayer(map, id) {
+  if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(id)) map.removeSource(id);
+}
+
+// Drag a pond or paddock (SPEC §5). onStart(feature) returns false to cancel.
+export function enableDrag(map, layerId, { onStart, onDrag, onDrop }) {
+  let dragging = null;
   map.on('mousedown', layerId, (e) => {
+    const f = e.features?.[0];
+    if (onStart && onStart(f) === false) return;
     e.preventDefault();
-    dragging = true;
+    dragging = f?.properties?.id ?? true;
     map.dragPan.disable();
     map.getCanvas().style.cursor = 'grabbing';
   });
-  map.on('mousemove', (e) => { if (dragging) onDrag([e.lngLat.lng, e.lngLat.lat]); });
+  map.on('mousemove', (e) => { if (dragging !== null) onDrag(dragging, [e.lngLat.lng, e.lngLat.lat]); });
   map.on('mouseup', (e) => {
-    if (!dragging) return;
-    dragging = false;
+    if (dragging === null) return;
+    const id = dragging;
+    dragging = null;
     map.dragPan.enable();
     map.getCanvas().style.cursor = '';
-    onDrop([e.lngLat.lng, e.lngLat.lat]);
+    onDrop(id, [e.lngLat.lng, e.lngLat.lat]);
   });
 }
 
@@ -354,19 +371,27 @@ export async function distanceToWatercourse(pt) {
   return distanceToLines(pt, wimCache.features.filter((f) => f.properties.kind === 'watercourse'));
 }
 
-// Small status badge on the pond for the selected day (SPEC §5).
-let badge = null;
-export function updatePondBadge(map, pond, d) {
-  if (!pond) { badge?.remove(); badge = null; return; }
-  if (!badge) {
-    const el = document.createElement('div');
-    el.className = 'pond-badge';
-    badge = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -26] }).setLngLat([pond.lng, pond.lat]).addTo(map);
+// Status badges on each pond for the current day (SPEC §5).
+const badges = new Map();
+export function updateBadges(map, items) {
+  const keep = new Set(items.map((p) => p.id));
+  for (const [id, m] of badges) if (!keep.has(id)) { m.remove(); badges.delete(id); }
+  for (const p of items) {
+    let m = badges.get(p.id);
+    if (!m) {
+      const el = document.createElement('div');
+      el.className = 'pond-badge';
+      m = new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -26] }).setLngLat([p.lng, p.lat]).addTo(map);
+      badges.set(p.id, m);
+    }
+    m.setLngLat([p.lng, p.lat]);
+    const el = m.getElement();
+    el.classList.toggle('is-selected', !!p.selected);
+    if (!p.d) { el.innerHTML = `<span>${p.name}</span>`; continue; }
+    const state = ['green', 'stressed', 'dormant', 'frost'][p.d.state];
+    el.innerHTML = `<span class="pond-badge__n">${p.name}</span><span class="pond-badge__w">${Math.round(p.d.pondFrac * 100)}%</span>` +
+      `<span>tank ${Math.round(p.d.tankFrac * 100)}%</span><span class="pond-badge__s" data-s="${state}">${state}</span>`;
   }
-  badge.setLngLat([pond.lng, pond.lat]);
-  if (!d) return;
-  const state = ['green', 'stressed', 'dormant', 'frost'][d.state];
-  badge.getElement().innerHTML = `<span class="pond-badge__w">Pond ${Math.round(d.pondFrac * 100)}%</span><span>Tank ${Math.round(d.tankFrac * 100)}%</span><span class="pond-badge__s" data-s="${state}">${state}</span>`;
 }
 
 export { maplibregl };

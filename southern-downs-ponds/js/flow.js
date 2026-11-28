@@ -23,11 +23,12 @@ export function createFlowGrid(bytes, meta) {
     const r = Math.floor(poly(meta.terms, meta.row, u, v));
     return r >= 0 && r < H && c >= 0 && c < W ? idx(r, c) : -1;
   }
-  function lngLatOf(cell) {
-    const r = Math.floor(cell / W) + 0.5, c = (cell % W) + 0.5;
-    const pu = (c / W) * 2 - 1, pv = (r / H) * 2 - 1;
+  // lon/lat at a fractional grid position (col, row measured in cells)
+  function lngLatAt(col, row) {
+    const pu = (col / W) * 2 - 1, pv = (row / H) * 2 - 1;
     return [poly(meta.terms, meta.lon, pu, pv), poly(meta.terms, meta.lat, pu, pv)];
   }
+  const lngLatOf = (cell) => lngLatAt((cell % W) + 0.5, Math.floor(cell / W) + 0.5);
   const dirOf = (cell) => bytes[cell] & 15;
   const surfaceOf = (cell) => (bytes[cell] >> 4) & 3;
   function downOf(cell) {
@@ -109,7 +110,7 @@ export function createFlowGrid(bytes, meta) {
     return path;
   }
 
-  return { W, H, cellM2, cellOf, lngLatOf, cellsInRing, catchment, downstream, dirOf, surfaceOf };
+  return { W, H, cellM2, cellOf, lngLatOf, lngLatAt, cellsInRing, catchment, downstream, dirOf, surfaceOf };
 }
 
 // Browser: decode data/flowgrid.png to bytes (the red channel of a grey PNG).

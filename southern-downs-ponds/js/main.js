@@ -4,19 +4,18 @@
 import { ASSUMPTIONS, DISPLAY, SITEFINDER_NMS_RADIUS_M, SITEFINDER_SETTINGS, SYSTEM_SETTINGS } from './config/defaults.js';
 import { runSiteFinder } from './sitefinder.js';
 import { prepareClimate } from './sim/climate.js';
-import { simulate, summarise } from './sim/engine.js';
-import { pondGeometry } from './sim/pond.js';
-import { capitalCost, valuePerHaDay } from './sim/cost.js';
-import { calibrationReport } from './sim/calibration.js';
 import { createDesigner } from './designer.js';
-import { distanceToRoadReserve } from './geo.js';
+import { createFarm } from './farmctl.js';
+import { pondSettings, pondValues } from './farm.js';
+import { createTimeline } from './timeline.js';
+import { createExtras } from './extras.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import {
   addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode,
-  distanceToWatercourse, enableDrag, setEntryOpacity, setEntryVisible, setPondOnMap, setSelectedParcel, setSites, setTerrain3D,
-  startPulse, updateBuffer, updatePondBadge, updateSky, wireInteraction,
+  enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
+  startPulse, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
 import {
   $, renderAssumptions, renderHeadline, renderInspector, renderLanduseLegend, renderLayerList,
@@ -31,9 +30,9 @@ const getJSON = async (path) => {
 };
 
 async function boot() {
-  const [aoi, terrain, stats, manifest, candidates, silo, parcelsFC, roadsFC, railFC] = await Promise.all(
+  const [aoi, terrain, stats, manifest, candidates, silo, parcelsFC, roadsFC, railFC, soils] = await Promise.all(
     ['data/aoi.json', 'data/terrain.json', 'data/stats.json', 'data/manifest.json', 'data/candidates.geojson', 'data/climate_silo.json',
-      'data/parcels.geojson', 'data/roads.geojson', 'data/rail.geojson'].map(getJSON),
+      'data/parcels.geojson', 'data/roads.geojson', 'data/rail.geojson', 'data/soils.geojson'].map(getJSON),
   );
   const reserveData = { parcels: parcelsFC, roads: roadsFC, rail: railFC };
   const climate = prepareClimate(silo);
@@ -53,7 +52,9 @@ async function boot() {
     settings: Object.fromEntries(Object.entries(SITEFINDER_SETTINGS).map(([k, x]) => [k, x.value])),
     selectedParcel: null,
     selectedSite: null,
-    pond: null,
+    ponds: [],
+    selectedPond: null,
+    advanced: (() => { try { return localStorage.getItem('sdp-advanced') === '1'; } catch (e) { return false; } })(),
     system: Object.fromEntries(Object.entries(SYSTEM_SETTINGS).map(([k, x]) => [k, x.value])),
     theme: document.documentElement.dataset.theme || 'dark',
   });
@@ -96,6 +97,9 @@ async function boot() {
       applyAll(m);
       runSF();
       startPulse(m);
+      timeline = createTimeline({ root: $('#timeline'), map, climate, farm, store });
+      createExtras({ map, store, farm, climate, timeline, expandPanel, collapsePanel, toast, aoi });
+      if (farm.restore()) toast('Restored your last design (saved in this browser).');
       await updateBuffer(m, store.get().values.watercourse_buffer_m);
       document.body.classList.add('map-ready');
     },
@@ -137,113 +141,54 @@ async function boot() {
   const clearInspector = () => { store.set({ selectedSite: null }); renderInspector(inspector, [], null); };
   function showSite(id) {
     const site = ctx.sitesById.get(id);
-    if (site) renderSiteCard(inspector, site, store.get().values, { onClear: clearInspector, onPlace: (x) => placePond(x.coord[0], x.coord[1], x) });
+    if (site) renderSiteCard(inspector, site, store.get().values, { onClear: clearInspector, onPlace: (x) => placePond(x.coord[0], x.coord[1]) });
     else inspector.innerHTML = '<div class="empty"><h3>That site is filtered out now.</h3><p>The current settings leave it out, or a better site within 50 m replaced it.</p></div>';
   }
-  // ---------------------------------------------------------------- pond designer (Stage 3)
+  // ---------------------------------------------------------------- ponds (Stage 4)
+  let timeline = null;
+  const setPondParams = (id, patch) => store.set((st) => ({
+    ponds: st.ponds.map((p) => (p.id === id ? { ...p, params: { ...p.params, ...patch } } : p)) }));
   const designer = createDesigner($('#designer'), {
-    onValue: setValue,
-    onSetting: (k, v) => store.set((st) => ({ system: { ...st.system, [k]: v } })),
-    onMix: (k, v) => store.set((st) => ({ pond: { ...st.pond, mix: { ...st.pond.mix, [k]: k === 'pasture' ? v * 1e4 : v } } })),
-    onRemove: () => store.set({ pond: null }),
-    onDay: (d) => updatePondBadge(map, store.get().pond, d),
-  });
-
-  // Catchment for a point: the nearest sampled flow-line spot within 60 m.
-  function nearestCandidate(lng, lat) {
-    const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
-    let best = null, bd = Infinity;
-    for (const f of candidates.features) {
-      const [x, y] = f.geometry.coordinates;
-      const d = Math.hypot((x - lng) * kx, (y - lat) * ky);
-      if (d < bd) { bd = d; best = f; }
-    }
-    return { feature: best, distance: bd };
-  }
-  const mixOf = (p) => ({ pasture: Math.max(0, p.catchment_m2 - p.sealed_m2 - p.gravel_m2 - p.rail_m2), sealed: p.sealed_m2, gravel: p.gravel_m2, rail: p.rail_m2 });
-
-  async function placePond(lng, lat, site) {
-    let mix, source;
-    if (site) {
-      mix = mixOf(site.props);
-      source = `Catchment from candidate site #${site.rank} (${(site.props.catchment_m2 / 1e4).toFixed(1)} ha). Edit if you know better.`;
-    } else {
-      const { feature, distance } = nearestCandidate(lng, lat);
-      if (feature && distance <= 60) {
-        mix = mixOf(feature.properties);
-        source = `Catchment from the nearest sampled flow-line spot, ${Math.round(distance)} m away (${(feature.properties.catchment_m2 / 1e4).toFixed(1)} ha)` +
-          `${distance > 10 ? '; a short diversion drain would feed the pond from it' : ''}. Edit if you know better.`;
-      } else {
-        mix = { pasture: 50000, sealed: 0, gravel: 0, rail: 0 };
-        source = 'No sampled flow line within 60 m, so the catchment is set to 5 ha of pasture. Enter your own below.';
+    onSelect: (id) => store.set({ selectedPond: id }),
+    onAdd: () => setPlaceMode(true),
+    onRemove: (id) => farm.removePond(id),
+    onParam: (id, k, v) => setPondParams(id, { [k]: clampAssumption(ASSUMPTIONS[k], v) }),
+    onSetting: (id, k, v) => store.set((st) => ({ ponds: st.ponds.map((p) => (p.id === id ? { ...p, system: { ...p.system, [k]: v } } : p)) })),
+    onOptimise: (mode, area) => farm.optimise(mode, area, { progress: (x) => designer.optimiserProgress(x), done: (r) => designer.optimiserResult(r) }),
+    onApplyArea: (ha) => setPondParams(store.get().selectedPond, { irrigated_area_ha: ha }),
+    onApplyKit: (k) => setPondParams(store.get().selectedPond, k),
+    onApplyPlan: (plan) => {
+      for (const x of plan) {
+        if (!x.kit) continue;
+        if (x.site === 'this') setPondParams(store.get().selectedPond, x.kit.params);
+        else farm.addPond(x.lng, x.lat, { params: x.kit.params });
       }
-    }
-    const warnings = await pondWarnings(lng, lat);
-    const irr = defaultPaddock(lng, lat);
-    store.set({ pond: { lng, lat, mix, source, origin: [lng, lat], warnings, irr }, selectedSite: null });
+    },
+    onDayPick: (i) => { farm.setDay(i); timeline?.setDay(i); },
+  });
+  let farmView = { results: new Map(), totals: null, calibration: null };
+  const farm = createFarm({
+    map, store, silo, terrain, soils, reserveData: { parcels: parcelsFC, roads: roadsFC, rail: railFC }, designer,
+    onChange: (view) => { farmView = view; renderDesigner(); timeline?.setData(view.results, store.get().ponds); },
+  });
+  farm.setCandidates(() => lastResult?.sites ?? []);
+  function renderDesigner() {
+    const st = store.get();
+    designer.update({ ponds: st.ponds, selectedId: st.selectedPond, results: farmView.results, totals: farmView.totals,
+      calibration: farmView.calibration, advanced: st.advanced, climate, day: farm.getDay(),
+      globalsFor: (p) => pondValues(st.values, p), settingsFor: (p) => pondSettings(st.system, p) });
+  }
+  function placePond(lng, lat) {
+    farm.addPond(lng, lat);
     renderInspector(inspector, [], null);
     expandPanel('right');
-    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 16.2), padding: framePadding(), duration: 1400 });
+    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 15.6), padding: framePadding(), duration: 1400 });
   }
-
-  // Default spot for the irrigated paddock: of eight directions around the
-  // pond, the one furthest from road reserves (the owner can drag it anyway).
-  function defaultPaddock(lng, lat) {
-    const v = store.get().values;
-    const g = pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
-    const r = Math.sqrt((v.irrigated_area_ha * 1e4) / Math.PI);
-    const reach = Math.hypot(g.L, g.W) / 2 + r + 15;
-    const kx = 111320 * Math.cos((lat * Math.PI) / 180), ky = 110540;
-    let best = null, bestD = -Infinity;
-    for (let k = 0; k < 8; k++) {
-      const t = (k * Math.PI) / 4;
-      const c = [lng + (reach * Math.cos(t)) / kx, lat + (reach * Math.sin(t)) / ky];
-      const d = distanceToRoadReserve(c, reserveData, v) - r;
-      if (d > bestD + 0.5) { bestD = d; best = c; }
-    }
-    return best;
-  }
-
-  // Rules the pond's footprint should respect (warnings, not blocks).
-  async function pondWarnings(lng, lat) {
-    const v = store.get().values;
-    // half the footprint's diagonal: clear whichever way the pond is turned
-    const g = pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
-    const radius = Math.hypot(g.L, g.W) / 2;
-    const warnings = [];
-    const dw = await distanceToWatercourse([lng, lat]);
-    if (dw < radius + 10) warnings.push('On or touching a mapped watercourse: a pond here needs a licence at any size.');
-    else if (dw - radius < v.watercourse_buffer_m) warnings.push(`Inside the ${v.watercourse_buffer_m} m watercourse buffer (an unconfirmed placeholder).`);
-    const dr = distanceToRoadReserve([lng, lat], reserveData, v);
-    if (dr - radius < v.sf_road_setback_m) {
-      warnings.push(`The pond's footprint reaches within ${Math.max(0, Math.round(dr - radius))} m of the road reserve or rail corridor ` +
-        `(setback ${v.sf_road_setback_m} m, unconfirmed). Drag the pond onto private land beside the drain outlet.`);
-    }
-    return warnings;
-  }
-
-  let simTimer = 0;
-  function runSim() {
-    const st = store.get();
-    if (!st.pond) return;
-    const run = simulate(climate, st.values, st.system, { mix: st.pond.mix });
-    const value = (dr, doy) => valuePerHaDay(st.values, st.system.value_basis, dr, doy);
-    const sum = summarise(run, st.values, value);
-    const cost = capitalCost(st.values, run.geometry);
-    const irr = setPondOnMap(map, st.pond, run.geometry, st.values.irrigated_area_ha);
-    if (!st.pond.irr) st.pond.irr = irr;
-    // sensitivity: the same pond if it leaked like the owner's gully ponds
-    const cal = calibrationReport(st.values, climate);
-    const leakyValues = { ...st.values, seepage_mm_day: cal.drawdown.gullySeepage };
-    const leaky = summarise(simulate(climate, leakyValues, st.system, { mix: st.pond.mix }), leakyValues, value);
-    designer.update({ run, sum, cost, values: st.values, settings: st.system, pond: st.pond, leaky, gullySeepage: cal.drawdown.gullySeepage });
-    designer.calibration(cal);
-  }
-  const scheduleSim = () => { clearTimeout(simTimer); simTimer = setTimeout(runSim, 60); };
 
   let placeHandler = null;
   function setPlaceMode(on) {
     placeHandler = on ? (lngLat) => { setPlaceMode(false); placePond(lngLat.lng, lngLat.lat); } : null;
+    if (on) toast('Click the map to place a pond. Esc to cancel.');
     $('#place-pond').setAttribute('aria-pressed', String(on));
     document.body.classList.toggle('place-mode', on);
   }
@@ -265,35 +210,10 @@ async function boot() {
     },
     onSite: (id) => { store.set({ selectedSite: id }); showSite(id); expandPanel('right'); },
     getPlaceHandler: () => placeHandler,
+    onPond: (id) => { store.set({ selectedPond: id }); expandPanel('right'); },
   });
-  enableDrag(map, 'pond-fill', {
-    onDrag: (ll) => { const st = store.get(); if (!st.pond) return; st.pond.lng = ll[0]; st.pond.lat = ll[1]; scheduleMove(); },
-    onDrop: async (ll) => {
-      const st = store.get();
-      if (!st.pond) return;
-      const [ox, oy] = st.pond.origin;
-      const moved = Math.hypot((ll[0] - ox) * 111320 * Math.cos((oy * Math.PI) / 180), (ll[1] - oy) * 110540);
-      const base = st.pond.source.replace(/ Moved \d+ m .*$/, '');
-      const source = moved > 5 ? `${base} Moved ${Math.round(moved)} m from the flow line: assumes a short diversion drain feeds it.` : base;
-      const warnings = await pondWarnings(ll[0], ll[1]);
-      store.set({ pond: { ...st.pond, lng: ll[0], lat: ll[1], source, warnings } });
-    },
-  });
-  enableDrag(map, 'irrigated-fill', {
-    onDrag: (ll) => { const st = store.get(); if (!st.pond) return; st.pond.irr = ll; scheduleMove(); },
-    onDrop: (ll) => { const st = store.get(); if (st.pond) { st.pond.irr = ll; scheduleMove(); } },
-  });
-  let moveFrame = 0;
-  function scheduleMove() {
-    cancelAnimationFrame(moveFrame);
-    moveFrame = requestAnimationFrame(() => {
-      const st = store.get();
-      if (!st.pond) return;
-      setPondOnMap(map, st.pond, simulateGeometry(st.values), st.values.irrigated_area_ha);
-      updatePondBadge(map, st.pond);
-    });
-  }
-  const simulateGeometry = (v) => pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
+  enableDrag(map, 'pond-fill', { onStart: (f) => !!f, onDrag: (id, ll) => farm.dragPond(id, ll, false), onDrop: (id, ll) => farm.dragPond(id, ll, true) });
+  enableDrag(map, 'irrigated-fill', { onStart: (f) => !!f, onDrag: (id, ll) => farm.dragPaddock(id, ll, false), onDrop: (id, ll) => farm.dragPaddock(id, ll, true) });
 
   // ---------------------------------------------------------------- react to state
   store.subscribe((s, prev) => {
@@ -316,13 +236,18 @@ async function boot() {
       if (hint) hint.textContent = s.contourMode === '1' ? '1 m lines appear from zoom 14, LiDAR areas only.' : 'Index lines every 25 m.';
     }
     if (s.values !== prev.values || s.settings !== prev.settings || s.selectedParcel !== prev.selectedParcel) scheduleSF();
-    if (s.pond !== prev.pond) {
-      ctx.hasPond = !!s.pond;
-      if (!s.pond) { designer.close(); setPondOnMap(map, null); updatePondBadge(map, null); }
-      else if (!prev.pond) designer.open(s.pond, s.values, s.system);
-      else if (s.pond.source !== prev.pond.source) designer.refreshCatchment(s.pond);
+    if (s.ponds !== prev.ponds || s.values !== prev.values || s.system !== prev.system) {
+      ctx.hasPond = s.ponds.length > 0;
+      farm.schedule();
+      farm.autosave();
+      if (s.ponds.length !== prev.ponds.length) renderDesigner();
     }
-    if (s.pond && (s.pond !== prev.pond || s.values !== prev.values || s.system !== prev.system)) scheduleSim();
+    if (s.selectedPond !== prev.selectedPond) { farm.refresh(); renderDesigner(); }
+    if (s.advanced !== prev.advanced) {
+      try { localStorage.setItem('sdp-advanced', s.advanced ? '1' : '0'); } catch (e) { /* storage blocked */ }
+      document.body.classList.toggle('advanced', s.advanced);
+      renderDesigner();
+    }
     if (s.selectedParcel !== prev.selectedParcel) {
       ctx.selectedParcel = s.selectedParcel;
       if (ready) setSelectedParcel(map, s.selectedParcel, prev.selectedParcel);
@@ -340,6 +265,7 @@ async function boot() {
       applyAll(map);
       if (map.getTerrain?.()) updateSky(map, tok());
       designer.redraw();
+      farm.refresh();
     }
     updateSubs(list, registry);
   });
@@ -359,6 +285,17 @@ async function boot() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { clearInspector(); setPlaceMode(false); }
   });
+}
+
+// Small transient message at the bottom of the map.
+let toastTimer = 0;
+export function toast(text) {
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = text;
+  el.classList.add('is-on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), 3200);
 }
 
 // Debounce buffer rebuilds while a slider is dragged.

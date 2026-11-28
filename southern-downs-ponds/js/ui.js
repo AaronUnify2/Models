@@ -46,11 +46,16 @@ export function renderLayerList(el, registry, state, handlers) {
   const byId = Object.fromEntries(registry.map((e) => [e.id, e]));
   const html = [];
   for (const group of GROUP_ORDER) {
-    const rows = ROW_ORDER.map((id) => byId[id]).filter((e) => e && e.group === group);
+    const rows = ROW_ORDER.map((id) => byId[id]).filter((e) => e && e.group === group && !e.more);
     if (!rows.length) continue;
     html.push(`<div class="layer-group" role="group" aria-labelledby="g-${group}"><div class="layer-group__title label" id="g-${group}">${group}</div>`);
     for (const e of rows) html.push(rowHtml(e, state));
     html.push('</div>');
+  }
+  // progressive disclosure: specialist layers one click down
+  const more = ROW_ORDER.map((id) => byId[id]).filter((e) => e?.more);
+  if (more.length) {
+    html.push(`<details class="section more-layers"><summary>More layers</summary><div class="section__body">${more.map((e) => rowHtml(e, state)).join('')}</div></details>`);
   }
   el.innerHTML = html.join('');
 
@@ -178,7 +183,7 @@ const fmt = (v) => (Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)
 // syncInputs() can keep duplicates (left panel and drawer) in step.
 export function sliderRow(key, spec, v, { compact = false, idPrefix = 'a' } = {}) {
   const disabled = spec.offline ? 'disabled' : '';
-  return `<div class="assumption ${compact ? 'assumption--compact' : ''}" data-key="${key}">
+  return `<div class="assumption ${compact ? 'assumption--compact' : ''} level-${spec.level || 'advanced'}" data-key="${key}">
     <div class="assumption__top">
       <label for="${idPrefix}-${key}">${esc(spec.label)}</label>
       ${spec.placeholder ? '<span class="chip chip--warn">Placeholder</span>' : ''}
@@ -193,9 +198,13 @@ export function sliderRow(key, spec, v, { compact = false, idPrefix = 'a' } = {}
 
 export function renderAssumptions(el, values, onChange, onReset) {
   const html = [];
+  html.push('<p class="hint">Pond, tank, pump, power and control settings here are the defaults for new ponds; each pond\'s own sliders override them. Switch on <strong>Advanced</strong> to see every setting.</p>');
   for (const [group, items] of assumptionGroups()) {
-    html.push(`<h3 class="label" style="margin:12px 0 2px">${esc(group)}</h3>`);
-    for (const [key, spec] of items) html.push(sliderRow(key, spec, values[key]));
+    const shown = items.filter(([, spec]) => !spec.derived);
+    if (!shown.length) continue;
+    const level = shown.some(([, spec]) => spec.level !== 'advanced') ? '' : 'level-advanced';
+    html.push(`<h3 class="label ${level}" style="margin:12px 0 2px">${esc(group)}</h3>`);
+    for (const [key, spec] of shown) html.push(sliderRow(key, spec, values[key]));
   }
   html.push('<div style="margin-top:10px"><button class="btn" type="button" data-reset>Reset to defaults</button></div>');
   el.innerHTML = html.join('');
@@ -228,22 +237,28 @@ export function syncInputs(values) {
 
 // ------------------------------------------------------------------ site-finder panel
 
-const SF_KEYS = ['watercourse_buffer_m', 'sf_max_road_dist_m', 'sf_min_fills_per_yr', 'sf_max_catchment_ha', 'sf_max_slope_pct', 'sf_reference_pond_ML'];
+const SF_KEYS = ['watercourse_buffer_m', 'sf_max_road_dist_m'];
+const SF_FINE = ['sf_min_fills_per_yr', 'sf_max_catchment_ha', 'sf_max_slope_pct', 'sf_reference_pond_ML', 'sf_road_setback_m'];
 
 export function renderSiteFinderPanel(el, values, settings, { onValue, onSetting }) {
-  const toggles = Object.entries(SITEFINDER_SETTINGS).map(([k, spec]) => `
+  const toggle = ([k, spec]) => `
     <label class="layer__row sf-toggle" title="${esc(spec.note)}">
       <span></span><span class="layer__name">${esc(spec.label)}</span>
       <span class="switch"><input type="checkbox" data-setting="${k}" ${settings[k] ? 'checked' : ''}><span class="switch__track"></span></span>
-    </label>`).join('');
+    </label>`;
+  const entries = Object.entries(SITEFINDER_SETTINGS);
+  const toggles = entries.filter(([k]) => k === 'grazing_only').map(toggle).join('');
+  const fineToggles = entries.filter(([k]) => k !== 'grazing_only').map(toggle).join('');
   const weights = FACTORS.map((f) => sliderRow(f.weight, ASSUMPTIONS[f.weight], values[f.weight], { compact: true, idPrefix: 'sf' })).join('');
   el.innerHTML = `
     <div class="layer-group__title label">Site-finder settings</div>
     <p class="hint sf-summary" id="sf-summary" aria-live="polite">Scoring…</p>
     <div class="sf-toggles">${toggles}</div>
     <div class="sf-sliders">${SF_KEYS.map((k) => sliderRow(k, ASSUMPTIONS[k], values[k], { compact: true, idPrefix: 'sf' })).join('')}</div>
-    <details class="section sf-weights"><summary>Score weights</summary>
-      <div class="section__body">${weights}
+    <details class="section sf-weights"><summary>Fine-tune</summary>
+      <div class="section__body">${fineToggles}
+        ${SF_FINE.map((k) => sliderRow(k, ASSUMPTIONS[k], values[k], { compact: true, idPrefix: 'sf' })).join('')}
+        <h3 class="label" style="margin:12px 0 2px">Score weights</h3>${weights}
         <p class="hint">Weights are relative: the score is the weighted share of full marks, 0–100.</p></div>
     </details>`;
   el.querySelectorAll('input[type=range]').forEach(setFill);

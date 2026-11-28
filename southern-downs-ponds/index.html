@@ -35,6 +35,9 @@
     <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8 12.5 2.8 2.8L16.5 9.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.3v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="i-place" viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="8" ry="3.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v9M8.5 8.5 12 12l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5h3v13h-3zM13.5 5.5h3v13h-3z" fill="currentColor"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v18" stroke="currentColor" stroke-width="1.7"/><path d="M7 12h2.5M14.5 12H17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
     <symbol id="i-terrain" viewBox="0 0 24 24"><path d="m3 18 5.5-8 3.5 5 2.5-3.5L21 18H3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
   </svg>
 
@@ -81,6 +84,7 @@
       </button>
     </header>
     <div class="panel__body">
+      <div class="panel-tools" id="panel-tools"></div>
       <div id="designer"></div>
       <div id="inspector" aria-live="polite"></div>
 
@@ -131,6 +135,7 @@
     <button class="icon-btn" id="terrain-3d" aria-pressed="false" aria-label="3D terrain" title="3D terrain"><svg aria-hidden="true"><use href="#i-terrain"/></svg></button>
   </div>
 
+  <div class="timeline" id="timeline"></div>
   <div class="tooltip" id="tooltip" role="tooltip"></div>
 
   <script type="module" src="js/main.js"></script>

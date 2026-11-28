@@ -92,7 +92,7 @@ export function buildRegistry(ctx) {
       interactive: ['drain-points'],
     },
     {
-      id: 'flowacc', group: 'Site-finder', label: 'Flow accumulation', defaultOn: false, swatch: 'line', swatchToken: 'water', opacity: 0.85,
+      id: 'flowacc', group: 'Site-finder', more: true, label: 'Flow accumulation', defaultOn: false, swatch: 'line', swatchToken: 'water', opacity: 0.85,
       sub: () => 'Where water gathers (fainter without LiDAR)',
       sources: () => (terrain.flowacc_corners ? { flowacc: { type: 'image', url: `${DATA}flowacc.png`, coordinates: terrain.flowacc_corners } } : {}),
       layers: () => (terrain.flowacc_corners ? [{ id: 'flowacc', type: 'raster', source: 'flowacc', paint: { 'raster-fade-duration': 0 } }] : []),
@@ -101,15 +101,22 @@ export function buildRegistry(ctx) {
 
     // ------------------------------------------------------------------ your design
     {
-      id: 'design', group: 'Site-finder', label: 'Pond and irrigated area', defaultOn: true, swatch: 'line', swatchToken: 'soil-live',
-      sub: () => (ctx.hasPond ? 'Drag the pond or the green paddock to move them' : 'Place a pond to see it here'),
-      sources: () => ({ pond: { type: 'geojson', data: empty }, irrigated: { type: 'geojson', data: empty }, 'pond-pipe': { type: 'geojson', data: empty } }),
+      id: 'design', group: 'Site-finder', label: 'Ponds and paddocks', defaultOn: true, swatch: 'line', swatchToken: 'soil-live',
+      sub: () => (ctx.hasPond ? 'Drag a pond or its green paddock to move it' : 'Place a pond to see it here'),
+      sources: () => ({ pond: { type: 'geojson', data: empty }, 'pond-water': { type: 'geojson', data: empty }, irrigated: { type: 'geojson', data: empty },
+        'pond-pipe': { type: 'geojson', data: empty }, overflow: { type: 'geojson', data: empty } }),
       layers: (t) => [
-        { id: 'irrigated-fill', type: 'fill', source: 'irrigated', paint: { 'fill-color': t.soilLive, 'fill-opacity': 0.16 } },
-        { id: 'irrigated-line', type: 'line', source: 'irrigated', paint: { 'line-color': t.soilLive, 'line-width': 2, 'line-opacity': 0.9 } },
+        { id: 'irrigated-fill', type: 'fill', source: 'irrigated', paint: { 'fill-color': t.soilLive, 'fill-opacity': 0.08 } },
+        { id: 'irrigated-line', type: 'line', source: 'irrigated',
+          paint: { 'line-color': t.soilLive, 'line-width': ['case', ['get', 'selected'], 2.4, 1.4], 'line-opacity': 0.9 } },
+        { id: 'overflow-line', type: 'line', source: 'overflow', layout: { 'line-cap': 'round' },
+          paint: { 'line-color': ['case', ['get', 'connected'], t.danger, t.water], 'line-width': ['case', ['get', 'connected'], 2.2, 1.2],
+            'line-opacity': ['case', ['get', 'connected'], 0.95, 0.5], 'line-dasharray': [1, 2] } },
         { id: 'pond-pipe', type: 'line', source: 'pond-pipe', paint: { 'line-color': t.water, 'line-width': 1.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': 0.8 } },
-        { id: 'pond-fill', type: 'fill', source: 'pond', paint: { 'fill-color': t.water, 'fill-opacity': 0.55 } },
-        { id: 'pond-line', type: 'line', source: 'pond', paint: { 'line-color': t.water, 'line-width': 2 } },
+        { id: 'pond-fill', type: 'fill', source: 'pond', paint: { 'fill-color': t.soilDry, 'fill-opacity': 0.25 } },
+        { id: 'pond-water-fill', type: 'fill', source: 'pond-water', paint: { 'fill-color': t.water, 'fill-opacity': 0.75 } },
+        { id: 'pond-line', type: 'line', source: 'pond',
+          paint: { 'line-color': t.water, 'line-width': ['case', ['get', 'selected'], 2.6, 1.6] } },
       ],
     },
 
@@ -132,7 +139,7 @@ export function buildRegistry(ctx) {
       opacityProps: { raster: 'raster-opacity' },
     },
     {
-      id: 'hillshade', group: 'Terrain', label: 'Hillshade', defaultOn: true, swatch: 'relief', opacity: 0.85,
+      id: 'hillshade', group: 'Terrain', more: true, label: 'Hillshade', defaultOn: true, swatch: 'relief', opacity: 0.85,
       sub: () => 'From LiDAR elevation',
       sources: () => ({
         hillshade: { type: 'image', url: `${DATA}dem_hillshade.png`, coordinates: terrain.hillshade_corners },
@@ -154,7 +161,7 @@ export function buildRegistry(ctx) {
       interactive: ['landuse-fill'],
     },
     {
-      id: 'coarse', group: 'Terrain', label: 'Coarse elevation', defaultOn: true, swatch: 'dash', swatchToken: 'text-dim',
+      id: 'coarse', group: 'Terrain', more: true, label: 'Coarse elevation', defaultOn: true, swatch: 'dash', swatchToken: 'text-dim',
       sub: () => `No LiDAR here (LiDAR covers ${stats?.lidar_pct ?? '–'}%)`,
       sources: () => ({ coarse: { type: 'geojson', data: `${DATA}elevation_coarse.geojson` } }),
       layers: (t) => [
@@ -217,7 +224,7 @@ export function buildRegistry(ctx) {
       interactive: ['farm-dams', 'waterbodies-fill', 'topo-water'],
     },
     {
-      id: 'wim-unmapped', group: 'Water', label: 'Unassessed drainage', defaultOn: false, swatch: 'dash', swatchToken: 'text-dim',
+      id: 'wim-unmapped', group: 'Water', more: true, label: 'Unassessed drainage', defaultOn: false, swatch: 'dash', swatchToken: 'text-dim',
       sub: () => 'WIM "unmapped": not yet assessed',
       sources: () => ({ wim: { type: 'geojson', data: `${DATA}watercourses_wim.geojson` } }),
       layers: (t) => [{
@@ -254,6 +261,18 @@ export function buildRegistry(ctx) {
     },
 
     // ------------------------------------------------------------------ land
+    {
+      id: 'soils', group: 'Land', label: 'Soils', defaultOn: false, more: true, swatch: 'fill', swatchToken: 'soil-dry',
+      sub: () => 'Soil order (QLD best available mapping)',
+      sources: () => ({ soils: { type: 'geojson', data: `${DATA}soils.geojson` } }),
+      layers: (t) => [
+        { id: 'soils-fill', type: 'fill', source: 'soils',
+          paint: { 'fill-color': ['match', ['get', 'order'], 'Vertosol', '#5d5348', 'Dermosol', '#7a6a55', 'Chromosol', '#9b8566', 'Sodosol', '#b09a78', 'Kandosol', '#c4ae8a', '#8a8070'],
+            'fill-opacity': 0.35 } },
+        { id: 'soils-line', type: 'line', source: 'soils', paint: { 'line-color': t.soilDry, 'line-opacity': 0.6, 'line-width': 0.8 } },
+      ],
+      interactive: ['soils-fill'],
+    },
     {
       id: 'parcels', group: 'Land', label: 'Property boundaries', defaultOn: true, swatch: 'line', swatchToken: 'parcel',
       sub: () => 'Boundaries only, no lot/plan numbers',
@@ -298,7 +317,7 @@ export function buildRegistry(ctx) {
       interactive: ['rail'],
     },
     {
-      id: 'aoi', group: 'Land', label: 'Cunningham locality', defaultOn: true, swatch: 'line', swatchToken: 'outline',
+      id: 'aoi', group: 'Land', more: true, label: 'Cunningham locality', defaultOn: true, swatch: 'line', swatchToken: 'outline',
       sub: () => (stats?.locality_ha ? `${Math.round(stats.locality_ha).toLocaleString('en-AU')} ha` : ''),
       sources: () => ({ aoi: { type: 'geojson', data: `${DATA}aoi.geojson` } }),
       layers: (t) => [
@@ -315,11 +334,11 @@ export function buildRegistry(ctx) {
 // Map draw order, bottom to top. The wim-unmapped entry owns the shared
 // 'wim' source, so it must come before the other WIM entries.
 export const DRAW_ORDER = ['imagery', 'hillshade', 'flowacc', 'landuse', 'coarse', 'contours', 'parcels', 'topo-water',
-  'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites', 'design'];
+  'soils', 'wim-unmapped', 'wim-drainage', 'wim', 'roads', 'rail', 'aoi', 'drain-points', 'sites', 'design'];
 
 // Order rows appear in the panel.
 export const GROUP_ORDER = ['Site-finder', 'Terrain', 'Water', 'Land'];
-export const ROW_ORDER = ['design', 'sites', 'drain-points', 'flowacc', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
+export const ROW_ORDER = ['design', 'sites', 'drain-points', 'flowacc', 'soils', 'imagery', 'hillshade', 'contours', 'coarse', 'wim', 'wim-drainage', 'wim-unmapped', 'topo-water',
   'parcels', 'landuse', 'roads', 'rail', 'aoi'];
 
 // What hovering shows (short) and clicking shows (a card), per map layer.
@@ -413,6 +432,12 @@ export function describe(layerId, props, ctx) {
         card: { title: 'Road drainage point', chip: ['Approximate', 'water'],
           rows: [['Crossing', dash(p.kind)], ['Catchment above it', `${dash(p.catchment_ha)} ha`]],
           note: 'Where a flow line crosses a road or rail surface: roughly where a culvert or table-drain outlet should be. Elevation-based flow paths miss real culverts, so check on the ground.' },
+      };
+    case 'soils-fill':
+      return {
+        tip: `<b>${dash(p.order)}</b> <span>${dash(p.group) === 'Not Applicable' ? '' : dash(p.group)}</span>`,
+        card: { title: dash(p.dominant), chip: [dash(p.order)], rows: [['Unit', dash(p.unit)], ['Soil group', dash(p.group)]],
+          note: 'Queensland best-available soil mapping. Plant-available water for ponds placed here is looked up from the soil order (approximate).' },
       };
     case 'coarse-fill':
       return {
