@@ -64,7 +64,7 @@ export function createDesigner(root, h) {
     return `<article class="card farm-card"><div class="eyebrow">Farm · ${t.ponds} ponds</div>
       <div class="farm-figs">
         <div><b class="num">${f1(t.ML)}</b><span>ML held</span></div>
-        <div><b class="num">${f1(t.haGreen)}</b><span>ha kept green</span></div>
+        <div><b class="num">${f1(t.haGreen)}</b><span>ha survive every drought</span></div>
         <div><b class="num">${Math.round(t.extraGreenHaDays)}</b><span>extra green ha-days / yr</span></div>
       </div>
       <p class="note">${money(t.capital)} capital · ${money(t.valuePerYr)} / yr value · area-weighted score ${Math.round(t.score)}</p></article>`;
