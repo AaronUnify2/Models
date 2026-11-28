@@ -64,6 +64,22 @@ def resolve_bbox(bbox) -> tuple[float, float, float, float]:
     return tuple(json.loads(aoi.read_text())["bbox"])
 
 
+# ---------------------------------------------------------------- assumptions
+
+def load_assumptions() -> dict:
+    """Read ASSUMPTIONS from js/config/defaults.js (the single source of truth).
+
+    Uses Node to import the module, so Python and the browser always agree.
+    Returns {key: value}.
+    """
+    import subprocess
+    code = ("import('./js/config/defaults.js').then(m => process.stdout.write(JSON.stringify("
+            "Object.fromEntries(Object.entries(m.ASSUMPTIONS).map(([k, v]) => [k, v.value])))))")
+    out = subprocess.run(["node", "--input-type=module", "-e", code], cwd=PROJECT_DIR,
+                         capture_output=True, text=True, check=True).stdout
+    return json.loads(out)
+
+
 # ---------------------------------------------------------------- HTTP
 
 _session = requests.Session()
