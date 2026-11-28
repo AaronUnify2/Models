@@ -102,3 +102,12 @@ test('3D terrain tiles exist for every zoom the source declares', () => {
     assert.ok(existsSync(join(root, 'data/terrain-rgb', String(z))), `no tiles at zoom ${z}`);
   }
 });
+
+test('public parcel data carries no lot/plan numbers (privacy)', () => {
+  const parcels = json('data/parcels.geojson');
+  for (const f of parcels.features) {
+    for (const k of ['lotplan', 'lot', 'plan', 'lot_area']) assert.ok(!(k in f.properties), `parcel has ${k}`);
+  }
+  const d = describe('parcels-fill', { lotplan: '1RP000001', tenure: 'Freehold' }, ctx);
+  assert.doesNotMatch(JSON.stringify(d), /1RP000001/, 'parcel tooltip/card must not show lot/plan');
+});

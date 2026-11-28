@@ -52,10 +52,13 @@ Every script takes `--bbox minLon,minLat,maxLon,maxLat` for other areas
 (`fetch_aoi.py` also takes `--locality Name`).
 
 **Privacy:** this repo is public. Committed data is always built from the
-general Cunningham area. A private `config.local.json` (gitignored; see
+general Cunningham area. Property boundaries carry **no lot/plan numbers**
+(only parcel type and tenure), a deliberate change from SPEC §5's "lot/plan
+label on hover". A private `config.local.json` (gitignored; see
 `config.local.example.json`) may hold personal settings, and must never change
-anything written to `data/`. `check_data.py` fails if parcel fields beyond
-lot/plan, type and tenure appear, or if `config.local.json` is tracked.
+anything written to `data/`. `check_data.py` fails if any parcel field beyond
+type and tenure appears, if anything shaped like a lot/plan number appears in
+any data file, or if `config.local.json` is tracked.
 
 ## What Stage 1 found in the data (checked 28 Nov 2026)
 
@@ -63,7 +66,7 @@ lot/plan, type and tenure appear, or if `config.local.json` is tracked.
 |---|---|---|
 | Area of interest | LandParcelPropertyFramework / 19 (Locality Boundaries) | Cunningham's centre is about −28.167, 151.819 (the spec's 151.87 is ~5 km east). Names are title case. |
 | Elevation | Elevation/DEM_TimeSeries_AllUsers | 1 m LiDAR (Southern Downs 2010) covers ~70% of the area; the south-west is 30 m SRTM fill, offset by up to a few metres. The two are fused without seams, and the app outlines the coarse area. |
-| Parcels | LandParcelPropertyFramework / 4 | Layers 5 and 6 are deprecated. |
+| Parcels | LandParcelPropertyFramework / 4 | Layers 5 and 6 are deprecated. Boundaries only: lot/plan is not kept. |
 | Regulatory watercourses | WatercourseIdentificationMap / 300, 400, 900 | 300 = watercourse (no-go plus buffer), 400 = drainage feature (not a watercourse; caution), 900 = unmapped (not assessed; off by default). |
 | Topographic water | WaterCoursesAndBodies / 33, 28, 20 | Farm dams (20) are points. |
 | Roads | RoadsAndTracks / 10 | `class`, `surface_type`; no width field. |

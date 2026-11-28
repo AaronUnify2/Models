@@ -186,7 +186,7 @@ export function buildRegistry(ctx) {
     // ------------------------------------------------------------------ land
     {
       id: 'parcels', group: 'Land', label: 'Property boundaries', defaultOn: true, swatch: 'line', swatchToken: 'parcel',
-      sub: () => 'Hover for lot/plan',
+      sub: () => 'Boundaries only, no lot/plan numbers',
       sources: () => ({ parcels: { type: 'geojson', data: `${DATA}parcels.geojson`, generateId: true } }),
       layers: (t) => [
         { id: 'parcels-fill', type: 'fill', source: 'parcels',
@@ -254,8 +254,8 @@ export function describe(layerId, props, ctx) {
   switch (layerId) {
     case 'parcels-fill':
       return {
-        tip: `<b>${dash(p.lotplan)}</b>`,
-        card: { title: `Lot/plan ${dash(p.lotplan)}`, chip: ['Property boundary'],
+        tip: `<b>Property boundary</b> <span>${String(dash(p.tenure)).toLowerCase()}</span>`,
+        card: { title: 'Property boundary', chip: ['Cadastre'],
           rows: [['Parcel type', dash(p.parcel_typ)], ['Tenure', dash(p.tenure)]] },
       };
     case 'landuse-fill': {

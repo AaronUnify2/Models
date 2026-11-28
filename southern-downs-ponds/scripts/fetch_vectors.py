@@ -4,15 +4,16 @@ Layer IDs and field names were checked against the live services on
 2026-11-28 (see SPEC.md §3 and the Stage 1 notes in README.md).
 
 Writes to data/:
-  parcels.geojson            cadastral parcels (lot/plan, type, tenure only)
+  parcels.geojson            cadastral parcel boundaries (type and tenure only)
   watercourses_wim.geojson   Watercourse Identification Map, tagged by kind:
                              watercourse | drainage_feature | unmapped
   watercourses_topo.geojson  topographic watercourse lines
   waterbodies.geojson        reservoirs (polygons) and farm dams (points)
   roads.geojson, rail.geojson, landuse.geojson
 
-Privacy: parcel area and owner-style fields are deliberately dropped, and
-everything is clipped to the general area box, never to one property.
+Privacy: no lot/plan numbers, parcel areas or owner-style fields are kept
+(boundaries only), and everything is clipped to the general area box, never
+to one property.
 """
 
 from __future__ import annotations
@@ -27,7 +28,8 @@ OTHER = f"{c.GIS}/Transportation/OtherTransport/MapServer"
 LANDUSE = f"{c.GIS}/PlanningCadastre/LandUse/MapServer"
 
 # Fields allowed into committed parcel data. check_data.py enforces this.
-PARCEL_FIELDS = ["lotplan", "parcel_typ", "tenure"]
+# Lot/plan is deliberately left out: the repo is public.
+PARCEL_FIELDS = ["parcel_typ", "tenure"]
 
 
 def fetch(layer_url, bbox, fields, **kw):
@@ -51,7 +53,7 @@ def main() -> None:
     save("parcels.geojson", c.clip_features(raw, clip, keep=PARCEL_FIELDS),
          title="Property boundaries (cadastre)",
          source="QLD Land Parcel Property Framework, layer 4 (Cadastral parcels)", url=f"{LPPF}/4",
-         notes="Only lot/plan, parcel type and tenure are kept.")
+         notes="Boundaries with parcel type and tenure only; no lot/plan numbers or areas.")
 
     # Regulatory watercourses (WIM) -----------------------------------------
     wim_fields = ["name", "reference", "url", "determined"]

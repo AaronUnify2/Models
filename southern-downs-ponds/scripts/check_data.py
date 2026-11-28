@@ -4,8 +4,10 @@ Fails (exit 1) if:
   * an expected file is missing or doesn't parse
   * a feature lies outside the area box
   * a file is over its size limit
-  * a property outside the allowed list appears (privacy: no parcel areas,
-    addresses or owner-style fields in the public repo)
+  * a property outside the allowed list appears (privacy: no lot/plan
+    numbers, parcel areas, addresses or owner-style fields in the public repo)
+  * anything shaped like a QLD lot/plan number (e.g. 3RP123456) appears in
+    any data file
   * a data file isn't listed in data/manifest.json
   * config.local.json is tracked by git
 """
@@ -13,6 +15,7 @@ Fails (exit 1) if:
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 
@@ -21,7 +24,7 @@ import common as c
 # file: allowed property keys (None = geometry-only data or not GeoJSON)
 ALLOWED = {
     "aoi.geojson": {"locality", "lga"},
-    "parcels.geojson": {"lotplan", "parcel_typ", "tenure"},
+    "parcels.geojson": {"parcel_typ", "tenure"},
     "watercourses_wim.geojson": {"name", "reference", "url", "determined", "kind"},
     "watercourses_topo.geojson": {"name", "perenniality", "hierarchy", "stream_order", "feature_type"},
     "waterbodies.geojson": {"name", "kind"},
@@ -35,6 +38,9 @@ ALLOWED = {
 OTHER_FILES = ["aoi.json", "terrain.json", "dem_hillshade.png", "manifest.json"]
 MAX_KB = {"contours_1m.geojson": 6144, "dem_hillshade.png": 4096}
 DEFAULT_MAX_KB = 1536
+# Lot number + plan type letters + plan number, e.g. 3RP150782, 12SP234567,
+# 1M4321, ARP12345 (lot A). Deliberately broad: any plan type code matches.
+LOTPLAN_RE = re.compile(r"\b(?:\d{1,5}|[A-Z]{1,2})[A-Z]{1,4}\d{2,7}\b")  # lot may be a letter, e.g. ARP
 BBOX_TOLERANCE = 0.0005  # degrees (~50 m): clipping + rounding slack
 
 
@@ -94,6 +100,11 @@ def main() -> int:
     if tiles and tiles_mb > 5:
         errors.append(f"terrain-rgb: {tiles_mb:.1f} MB is over the 5 MB limit")
     print(f"  ok terrain-rgb/                {len(tiles):>5} tiles    {tiles_mb * 1024:>8.0f} KB")
+
+    for path in sorted(c.DATA_DIR.glob("*.json")) + sorted(c.DATA_DIR.glob("*.geojson")):
+        hits = sorted({m.group(0) for m in LOTPLAN_RE.finditer(path.read_text(encoding="utf-8"))})
+        if hits:
+            errors.append(f"{path.name}: lot/plan-shaped values found ({len(hits)}), e.g. {hits[0][:2]}…")
 
     tracked = subprocess.run(["git", "ls-files", "--", "config.local.json", "**/config.local.json"],
                              cwd=c.PROJECT_DIR, capture_output=True, text=True).stdout.strip()

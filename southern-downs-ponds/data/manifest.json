@@ -81,7 +81,7 @@
       "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/4",
       "licence": "CC BY 4.0, © State of Queensland",
       "fetched": "2026-11-28",
-      "notes": "Only lot/plan, parcel type and tenure are kept.",
+      "notes": "Boundaries with parcel type and tenure only; no lot/plan numbers or areas.",
       "features": 224,
       "bbox": [
         151.78837,
