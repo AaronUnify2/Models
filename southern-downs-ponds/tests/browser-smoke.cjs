@@ -1,0 +1,97 @@
+// Browser smoke test (not part of `node --test`; needs Playwright + Chromium).
+//
+//   python3 -m http.server 8765        # from southern-downs-ponds/
+//   node tests/browser-smoke.cjs http://localhost:8765/
+//
+// Loads the app, checks there are no console errors, toggles every layer
+// off and on and checks the map follows, switches contours and imagery,
+// moves the buffer slider, flips the theme and checks phone width.
+
+const { chromium, devices } = require('playwright');
+
+const URL = process.argv[2] || 'http://localhost:8765/';
+const ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const IGNORE = /GL Driver|GPU stall|WebGL/;
+
+function check(cond, msg, failures) {
+  console.log(`${cond ? '  ✓' : '  ✗'} ${msg}`);
+  if (!cond) failures.push(msg);
+}
+
+async function openPage(browser, contextOpts) {
+  const ctx = await browser.newContext(contextOpts);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error' && !IGNORE.test(m.text())) errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('requestfailed', (r) => errors.push(`request failed: ${r.url()}`));
+  await page.goto(URL);
+  await page.waitForSelector('body.map-ready', { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  return { ctx, page, errors };
+}
+
+(async () => {
+  const failures = [];
+  const browser = await chromium.launch({ args: ARGS });
+
+  console.log('Desktop');
+  const { ctx, page, errors } = await openPage(browser, { viewport: { width: 1440, height: 900 } });
+  const ids = await page.$$eval('input[data-toggle]', (els) => els.map((e) => e.dataset.toggle));
+  check(ids.length >= 12, `${ids.length} layer toggles rendered`, failures);
+
+  const visibleLayers = (id) => page.evaluate((layerId) => {
+    const m = window.__map;
+    return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;
+  }, id);
+  const firstLayer = { imagery: 'imagery-', hillshade: 'hillshade', landuse: 'landuse-', coarse: 'coarse-', contours: 'contours-5m',
+    'topo-water': 'topo-water', 'wim-unmapped': 'wim-unmapped', 'wim-drainage': 'wim-drainage', wim: 'wim-line', parcels: 'parcels-',
+    roads: 'roads', rail: 'rail', aoi: 'aoi-' };
+  for (const id of ids) {
+    const sel = `[data-layer="${id}"] .switch`;
+    const before = await visibleLayers(firstLayer[id]);
+    await page.click(sel);
+    await page.waitForTimeout(150);
+    const mid = await visibleLayers(firstLayer[id]);
+    await page.click(sel);
+    await page.waitForTimeout(150);
+    const after = await visibleLayers(firstLayer[id]);
+    check((before > 0) !== (mid > 0) && (after > 0) === (before > 0), `toggle ${id} (${before} → ${mid} → ${after})`, failures);
+  }
+
+  await page.hover('[data-layer="contours"]');
+  await page.click('button[data-seg="contours:1"]');
+  await page.waitForTimeout(1500);
+  const oneM = await page.evaluate(() => window.__map.querySourceFeatures('contours-1m').length > 0
+    || window.__map.getSource('contours-1m')._data !== undefined);
+  check(oneM, '1 m contours requested', failures);
+
+  await page.hover('[data-layer="imagery"]');
+  await page.click('button[data-seg="imagery:esri"]');
+  const esri = await page.evaluate(() => window.__map.getLayoutProperty('imagery-esri', 'visibility'));
+  check(esri === 'visible', 'imagery switches to Esri', failures);
+
+  await page.click('#assumptions summary');
+  await page.$eval('#a-watercourse_buffer_m', (el) => { el.value = 150; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForTimeout(800);
+  const sub = await page.textContent('[data-sub="wim"]');
+  check(/150 m/.test(sub), 'buffer slider updates the layer label', failures);
+
+  await page.click('#theme-toggle');
+  await page.waitForTimeout(500);
+  check(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'theme toggles to light', failures);
+
+  check(errors.length === 0, `no console errors${errors.length ? `: ${errors.join(' | ')}` : ''}`, failures);
+  await ctx.close();
+
+  console.log('Phone');
+  const phone = await openPage(browser, { ...devices['iPhone 13'] });
+  const hscroll = await phone.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  check(!hscroll, 'no horizontal scroll at phone width', failures);
+  check(phone.errors.length === 0, 'no console errors on phone', failures);
+  await phone.ctx.close();
+
+  await browser.close();
+  console.log(failures.length ? `\n${failures.length} failed` : '\nAll browser checks passed.');
+  process.exit(failures.length ? 1 : 0);
+})();

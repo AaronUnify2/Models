@@ -1,0 +1,9 @@
+{
+  "name": "southern-downs-ponds",
+  "private": true,
+  "description": "Browser model of small off-stream ponds in the Southern Downs, QLD. No build step; this file only marks js/ as ES modules for node --test.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}
