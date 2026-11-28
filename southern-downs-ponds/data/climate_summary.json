@@ -1,0 +1,157 @@
+{
+ "lat": -28.15,
+ "lon": 151.8,
+ "years": "1990\u20132025",
+ "n_years": 36,
+ "median_annual_rain_mm": 597,
+ "mean_annual_rain_mm": 622,
+ "p10_annual_rain_mm": 406,
+ "p90_annual_rain_mm": 944,
+ "mean_annual_evap_pan_mm": 1681,
+ "annual": {
+  "1990": {
+   "rain_mm": 563,
+   "evap_pan_mm": 1682
+  },
+  "1991": {
+   "rain_mm": 516,
+   "evap_pan_mm": 1881
+  },
+  "1992": {
+   "rain_mm": 595,
+   "evap_pan_mm": 1678
+  },
+  "1993": {
+   "rain_mm": 429,
+   "evap_pan_mm": 1863
+  },
+  "1994": {
+   "rain_mm": 427,
+   "evap_pan_mm": 1976
+  },
+  "1995": {
+   "rain_mm": 789,
+   "evap_pan_mm": 1798
+  },
+  "1996": {
+   "rain_mm": 975,
+   "evap_pan_mm": 1696
+  },
+  "1997": {
+   "rain_mm": 583,
+   "evap_pan_mm": 1696
+  },
+  "1998": {
+   "rain_mm": 599,
+   "evap_pan_mm": 1640
+  },
+  "1999": {
+   "rain_mm": 751,
+   "evap_pan_mm": 1489
+  },
+  "2000": {
+   "rain_mm": 406,
+   "evap_pan_mm": 1682
+  },
+  "2001": {
+   "rain_mm": 651,
+   "evap_pan_mm": 1727
+  },
+  "2002": {
+   "rain_mm": 367,
+   "evap_pan_mm": 1953
+  },
+  "2003": {
+   "rain_mm": 593,
+   "evap_pan_mm": 1725
+  },
+  "2004": {
+   "rain_mm": 694,
+   "evap_pan_mm": 1753
+  },
+  "2005": {
+   "rain_mm": 656,
+   "evap_pan_mm": 1816
+  },
+  "2006": {
+   "rain_mm": 530,
+   "evap_pan_mm": 1762
+  },
+  "2007": {
+   "rain_mm": 579,
+   "evap_pan_mm": 1739
+  },
+  "2008": {
+   "rain_mm": 743,
+   "evap_pan_mm": 1595
+  },
+  "2009": {
+   "rain_mm": 417,
+   "evap_pan_mm": 1764
+  },
+  "2010": {
+   "rain_mm": 944,
+   "evap_pan_mm": 1371
+  },
+  "2011": {
+   "rain_mm": 835,
+   "evap_pan_mm": 1456
+  },
+  "2012": {
+   "rain_mm": 536,
+   "evap_pan_mm": 1613
+  },
+  "2013": {
+   "rain_mm": 684,
+   "evap_pan_mm": 1670
+  },
+  "2014": {
+   "rain_mm": 549,
+   "evap_pan_mm": 1795
+  },
+  "2015": {
+   "rain_mm": 581,
+   "evap_pan_mm": 1562
+  },
+  "2016": {
+   "rain_mm": 615,
+   "evap_pan_mm": 1659
+  },
+  "2017": {
+   "rain_mm": 637,
+   "evap_pan_mm": 1675
+  },
+  "2018": {
+   "rain_mm": 431,
+   "evap_pan_mm": 1770
+  },
+  "2019": {
+   "rain_mm": 167,
+   "evap_pan_mm": 2064
+  },
+  "2020": {
+   "rain_mm": 723,
+   "evap_pan_mm": 1671
+  },
+  "2021": {
+   "rain_mm": 987,
+   "evap_pan_mm": 1426
+  },
+  "2022": {
+   "rain_mm": 945,
+   "evap_pan_mm": 1319
+  },
+  "2023": {
+   "rain_mm": 509,
+   "evap_pan_mm": 1612
+  },
+  "2024": {
+   "rain_mm": 689,
+   "evap_pan_mm": 1450
+  },
+  "2025": {
+   "rain_mm": 680,
+   "evap_pan_mm": 1493
+  }
+ }
+}

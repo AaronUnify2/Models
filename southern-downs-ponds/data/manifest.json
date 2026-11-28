@@ -14,6 +14,22 @@
         -28.13684
       ]
     },
+    "climate_silo.json": {
+      "title": "Daily climate (SILO)",
+      "source": "SILO DataDrill grid point -28.15, 151.8",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27; rain, temperature, radiation, pan and Morton lake evaporation."
+    },
+    "climate_summary.json": {
+      "title": "Climate summary",
+      "source": "SILO DataDrill grid point -28.15, 151.8",
+      "url": "https://www.longpaddock.qld.gov.au/silo/",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "1990-01-01 to 2026-11-27; rain, temperature, radiation, pan and Morton lake evaporation."
+    },
     "contours_1m.geojson": {
       "title": "Contours (1 m)",
       "source": "Derived from QLD Elevation DEM_TimeSeries (LiDAR + SRTM fill)",
