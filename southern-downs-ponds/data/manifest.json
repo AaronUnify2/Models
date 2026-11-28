@@ -118,6 +118,14 @@
         -28.13684
       ]
     },
+    "terrain-rgb/": {
+      "title": "3D terrain tiles",
+      "source": "Derived from QLD Elevation DEM_TimeSeries (LiDAR + SRTM fill)",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-28",
+      "notes": "Terrain-RGB (mapbox encoding), zoom 11–15, heights rounded to 0.2 m."
+    },
     "waterbodies.geojson": {
       "title": "Water bodies (topographic)",
       "source": "QLD Water Courses and Bodies, layers 28 (Reservoir) and 20 (Farm dam, points)",

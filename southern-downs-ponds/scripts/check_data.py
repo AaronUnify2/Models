@@ -89,6 +89,12 @@ def main() -> int:
     if "dem_hillshade.png" not in manifest:
         errors.append("dem_hillshade.png: not listed in manifest.json")
 
+    tiles = list((c.DATA_DIR / "terrain-rgb").rglob("*.png"))
+    tiles_mb = sum(t.stat().st_size for t in tiles) / 1024 / 1024
+    if tiles and tiles_mb > 5:
+        errors.append(f"terrain-rgb: {tiles_mb:.1f} MB is over the 5 MB limit")
+    print(f"  ok terrain-rgb/                {len(tiles):>5} tiles    {tiles_mb * 1024:>8.0f} KB")
+
     tracked = subprocess.run(["git", "ls-files", "--", "config.local.json", "**/config.local.json"],
                              cwd=c.PROJECT_DIR, capture_output=True, text=True).stdout.strip()
     if tracked:

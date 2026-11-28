@@ -19,5 +19,18 @@
   ],
   "elev_min": 422.6,
   "elev_max": 585.2,
-  "lidar_fraction": 0.698
+  "lidar_fraction": 0.698,
+  "terrain_tiles": {
+    "path": "data/terrain-rgb/{z}/{x}/{y}.png",
+    "encoding": "mapbox",
+    "minzoom": 11,
+    "maxzoom": 15,
+    "tileSize": 256,
+    "bounds": [
+      151.788369,
+      -28.196081,
+      151.849302,
+      -28.13684
+    ]
+  }
 }
