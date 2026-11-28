@@ -129,35 +129,59 @@ export function simulate(climate, a, s, site, opts = {}) {
     const pv = pvKWh(climate.radiation[i], a.pv_W, a.performance_ratio);
     const bat = battery(soc, pv, a.battery_kWh, a.battery_min_soc);
     if (!opts.noSystem) {
+      // Energy order (SPEC §7.2 says the transfer pump runs first, "to fill the
+      // tank while there's sun"). Taken literally, a bigger tank can starve the
+      // sprinklers of energy on the days that matter, so: (1) lift just enough
+      // to cover today's watering, (2) water, (3) top the tank up with what's left.
       let motorKWh = bat.available * a.controller_eff;
-      const space = tankCap - T;
       const allowOverflow = s.tank_overflow === 'dry_patch';
-      const wantT = Math.min(capT, V, allowOverflow ? Infinity : space);
-      transfer = Math.max(0, Math.min(wantT, motorKWh / kwhT));
-      motorKWh -= transfer * kwhT;
-      toTank = Math.min(transfer, space);
-      overflow = transfer - toTank;
-      V = Math.max(0, V - transfer);
-      T += toTank;
-
       const frac = irr.theta / irr.paw;
       if (s.control === 'simple') {
         need = Infinity;
       } else {
         let recent = 0;
         for (let k = 0; k < Math.min(a.smart_skip_days, 8); k++) recent += i - k >= 0 ? rainRing[(i - k + 8) % 8] : 0;
-        if (frac < a.smart_trigger && recent <= a.smart_skip_rain_mm) {
-          need = ((a.smart_target * irr.paw - irr.theta) / 1000) * areaM2 / a.irrigation_efficiency;
+        // drought reserve: when stored water runs low, water only enough to keep
+        // the grass just above dormancy (the aim is survival, SPEC §8)
+        const low = V + T < a.smart_reserve_frac * (geo.capacity + tankCap);
+        const trigger = low ? a.smart_survival_trigger : a.smart_trigger;
+        const target = low ? a.smart_survival_trigger + 0.1 : a.smart_target;
+        if (frac < trigger && recent <= a.smart_skip_rain_mm) {
+          need = ((target * irr.paw - irr.theta) / 1000) * areaM2 / a.irrigation_efficiency;
         }
       }
+      const wantToday = Math.min(need, capP);
+      const lift = (m3) => {
+        const t = Math.max(0, Math.min(m3, capT - transfer, V, motorKWh / kwhT));
+        motorKWh -= t * kwhT;
+        V = Math.max(0, V - t);
+        transfer += t;
+        return t;
+      };
+      // 1. enough for today's watering (energy reserved for spraying it)
+      const shortfall = Math.max(0, Math.min(wantToday, tankCap) - T);
+      if (shortfall > 0) {
+        const perM3 = kwhT + kwhP;
+        const t = lift(Math.min(shortfall, motorKWh / perM3));
+        toTank += t;
+        T += t;
+      }
+      // 2. water
       const tankBefore = T;
-      irrigation = Math.max(0, Math.min(need, T, capP, motorKWh / kwhP));
+      irrigation = Math.max(0, Math.min(wantToday, T, motorKWh / kwhP));
+      motorKWh -= irrigation * kwhP;
       T = Math.max(0, T - irrigation);
+      // 3. top up the tank (and the dry patch beyond it) with the energy left
+      const space = tankCap - T;
+      const t3 = lift(allowOverflow ? Infinity : space);
+      const into = Math.min(t3, space);
+      toTank += into;
+      T += into;
+      overflow = t3 - into;
       used = (transfer * kwhT + irrigation * kwhP) / a.controller_eff;
       // ran dry: water was wanted but the tank couldn't supply even half of
       // what the pump could have delivered (pump-capacity limits don't count)
-      const deliverable = Math.min(need, capP);
-      if (frac < a.smart_trigger && tankBefore < 0.5 * deliverable) systemDry[i] = 1;
+      if (frac < a.smart_trigger && tankBefore < 0.5 * wantToday && V < 1) systemDry[i] = 1;
     }
     soc = bat.settle(used).soc;
 
