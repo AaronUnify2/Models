@@ -34,7 +34,29 @@ export function valuePerHeadDay(a, basis, drought) {
   return Math.min(feed, agist);
 }
 
-export const valuePerHaDay = (a, basis, drought) => valuePerHeadDay(a, basis, drought) * a.stocking_head_per_ha;
+// Pasture growth on a green irrigated day (kg DM/ha/day) by season
+// (SPEC §10 Stage 5): Dec–Feb summer, Mar–May autumn, Jun–Aug winter, Sep–Nov spring.
+export function growthKgDM(doy, a) {
+  const month = new Date(Date.UTC(2001, 0, 1 + doy)).getUTCMonth(); // 0 = Jan
+  if (month === 11 || month <= 1) return a.growth_summer;
+  if (month <= 4) return a.growth_autumn;
+  if (month <= 7) return a.growth_winter;
+  return a.growth_spring;
+}
+
+// $ per hectare per extra green day.
+//   growth (default, as in SPEC Stage 5): pasture grown × utilisation, valued
+//     as the hay it replaces (allowing for hay's dry-matter content and
+//     feeding wastage), at drought prices during dry spells
+//   lower / feed / agistment: SPEC §8.1, at the dryland stocking rate
+export function valuePerHaDay(a, basis, drought, doy = 15) {
+  if (basis === 'growth') {
+    const eatenKgDM = growthKgDM(doy, a) * a.grazing_utilisation;
+    const hayTonnes = eatenKgDM / a.hay_dm_fraction / (1 - a.hay_wastage) / 1000;
+    return hayTonnes * (drought ? a.hay_price_drought : a.hay_price_normal);
+  }
+  return valuePerHeadDay(a, basis, drought) * a.stocking_head_per_ha;
+}
 
 export function payback(capital, valuePerYr, maintenancePerYr) {
   const net = valuePerYr - maintenancePerYr;
