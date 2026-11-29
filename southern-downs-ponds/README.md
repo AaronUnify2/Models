@@ -258,6 +258,15 @@ Topographic watercourses and reservoirs beyond Cunningham (124,000 lines,
 too many to ship) are drawn live by the QLD map service in the theme's water
 colour. Unassessed WIM lines stay Cunningham-only.
 
+**Terrain across the region.** In 3D, and for the hillshade, the map uses free
+global terrain tiles (Mapzen terrain tiles on AWS Open Data, about 30 m detail)
+anywhere in the region. When you zoom in on Cunningham, it switches to the
+LiDAR-built tiles. Contours beyond Cunningham come live from the QLD Contours
+service: 5 m from LiDAR where it exists (Killarney town and the Scenic Rim
+edge included), 10 m from SRTM elsewhere, and 1 m from LiDAR when the 1 m
+setting is chosen and you zoom in. Up close in Cunningham the app's own LiDAR
+contours and hillshade show instead, so nothing doubles up.
+
 Switch on **Region-wide sites** (left panel) to load them. The map then zooms
 out to the whole council area, with a glow where sites cluster and dots from
 zoom 10.5. Coarse sites are drawn fainter and marked "≈".

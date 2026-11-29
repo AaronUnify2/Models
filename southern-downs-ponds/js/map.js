@@ -4,7 +4,7 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
 import buffer from 'https://cdn.jsdelivr.net/npm/@turf/buffer@7.3.4/+esm';
 import { DISPLAY } from './config/defaults.js';
-import { DRAW_ORDER, describe } from './layers.js';
+import { DRAW_ORDER, TERRARIUM, describe } from './layers.js';
 import { distanceToLines } from './geo.js';
 
 // Topmost first: what a click or hover picks when features overlap.
@@ -172,14 +172,16 @@ export function setContourMode(map, mode) {
     map.setLayerZoomRange('contours-5m-label', DISPLAY.contours.labelMinZoom, 24);
   }
 }
-export const contourLayerFilter = (mode) => (id) => (mode === '1' ? true : !id.startsWith('contours-1m'));
+export const contourLayerFilter = (mode) => (id) => (mode === '1' ? true : !id.startsWith('contours-1m') && id !== 'contours-live-1m');
 
 // ------------------------------------------------------------------ 3D terrain
 
 // Terrain-RGB tiles built offline from the same LiDAR DEM (make_terrain_tiles.py).
 export function addTerrainSource(map, terrain) {
+  // global terrain for 3D anywhere in the region; the LiDAR tiles take over in Cunningham
+  if (!map.getSource('dem-region')) map.addSource('dem-region', { ...TERRARIUM });
   const t = terrain.terrain_tiles;
-  if (!t || map.getSource('dem')) return false;
+  if (!t || map.getSource('dem')) return true;
   const base = new URL('.', document.baseURI).href;
   map.addSource('dem', {
     type: 'raster-dem', tiles: [base + t.path], tileSize: t.tileSize, encoding: t.encoding,
@@ -195,9 +197,9 @@ export function updateSky(map, tok) {
     'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 });
 }
 
-export function setTerrain3D(map, on, tok) {
+export function setTerrain3D(map, on, tok, source = 'dem') {
   if (on) {
-    map.setTerrain({ source: 'dem', exaggeration: DISPLAY.terrainExaggeration });
+    map.setTerrain({ source: map.getSource(source) ? source : 'dem-region', exaggeration: DISPLAY.terrainExaggeration });
     updateSky(map, tok);
     map.easeTo({ pitch: 58, bearing: map.getBearing() || -20, duration: 1200 });
   } else {

@@ -11,7 +11,7 @@ import { createTimeline } from './timeline.js';
 import { createExtras } from './extras.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
-import { buildRegistry, topoTilesUrl } from './layers.js';
+import { buildRegistry, contourTilesUrl, topoTilesUrl } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import { createRegionView } from './regionview.js';
 import {
@@ -117,8 +117,21 @@ async function boot() {
   });
   window.__map = map; // handy for debugging in the console
 
+  // "In Cunningham": zoomed in with the middle of the view inside the box that has LiDAR-built data
+  const inCunningham = () => {
+    const z = map.getZoom(), c = map.getCenter(), [w, so, e, n] = aoi.bbox;
+    return z >= 12 && c.lng >= w && c.lng <= e && c.lat >= so && c.lat <= n;
+  };
+  let detail = true;
+
   function visibleExtra(id) {
-    return id === 'contours' ? contourLayerFilter(store.get().contourMode) : () => true;
+    // up close in Cunningham the LiDAR-built layers show; elsewhere the live and global ones
+    if (id === 'contours') {
+      const byMode = contourLayerFilter(store.get().contourMode);
+      return (l) => byMode(l) && (l.startsWith('contours-live') ? !detail : true);
+    }
+    if (id === 'hillshade') return (l) => (l === 'hillshade-region' ? !detail : true);
+    return () => true;
   }
   function applyVisibility(m, id) {
     setEntryVisible(m, byId[id], tok(), store.get().visible[id], visibleExtra(id));
@@ -376,7 +389,8 @@ async function boot() {
     }
     if (s.theme !== prev.theme && ready) {
       repaint(map, registry, tok());
-      map.getSource('topo-live')?.setTiles([topoTilesUrl(tok())]); // the live layer is drawn in the theme's water colour
+      map.getSource('topo-live')?.setTiles([topoTilesUrl(tok())]); // live layers are drawn in the theme's colours
+      for (const [sid, lid] of [['contours-live-srtm', 10], ['contours-live-5m', 20], ['contours-live-1m', 30]]) map.getSource(sid)?.setTiles([contourTilesUrl(tok(), lid)]);
       applyAll(map);
       if (map.getTerrain?.()) updateSky(map, tok());
       designer.redraw();
@@ -393,8 +407,20 @@ async function boot() {
   $('#terrain-3d').onclick = (e) => {
     const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
     e.currentTarget.setAttribute('aria-pressed', String(on));
-    setTerrain3D(map, on, tok());
+    setTerrain3D(map, on, tok(), detail ? 'dem' : 'dem-region');
   };
+  // Cross between "Cunningham up close" (LiDAR terrain, our contours and
+  // hillshade) and anywhere else (global terrain, live contours, region hillshade).
+  map.on('moveend', () => {
+    const d = inCunningham();
+    if (d === detail) return;
+    detail = d;
+    applyVisibility(map, 'contours');
+    applyVisibility(map, 'hillshade');
+    if ($('#terrain-3d').getAttribute('aria-pressed') === 'true') {
+      map.setTerrain({ source: d && map.getSource('dem') ? 'dem' : 'dem-region', exaggeration: DISPLAY.terrainExaggeration });
+    }
+  });
   map.on('rotate', () => { $('#compass-icon').style.transform = `rotate(${-map.getBearing()}deg)`; });
 
   document.addEventListener('keydown', (e) => {

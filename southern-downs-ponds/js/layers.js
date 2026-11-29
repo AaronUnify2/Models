@@ -57,6 +57,27 @@ export function topoTilesUrl(t = {}) {
     + `&dynamicLayers=${encodeURIComponent(JSON.stringify(dyn))}`;
 }
 
+// Contours beyond the Cunningham box, drawn live by the QLD Contours service
+// (layer 10: 10 m from SRTM everywhere; 20: 5 m and 30: 1 m where LiDAR exists).
+const CONTOUR_SERVICE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/Elevation/Contours/MapServer';
+const rgbaOf = (c) => {
+  const m = String(c || '').match(/rgba?\(([^)]+)\)/);
+  if (m) { const [r, g, b, a = 1] = m[1].split(',').map(Number); return [r, g, b, Math.round(a * 255)]; }
+  const n = parseInt(String(c || '#cccccc').replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+};
+export function contourTilesUrl(t = {}, layerId = 10) {
+  const [r, g, b, a] = rgbaOf(t.contourIndex || 'rgba(220,230,225,0.4)');
+  const dyn = [{ id: layerId, source: { type: 'mapLayer', mapLayerId: layerId }, drawingInfo: { showLabels: false, renderer: { type: 'simple',
+    symbol: { type: 'esriSLS', style: 'esriSLSSolid', color: [r, g, b, Math.max(90, a)], width: 0.7 } } } }];
+  return `${CONTOUR_SERVICE}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image`
+    + `&dynamicLayers=${encodeURIComponent(JSON.stringify(dyn))}`;
+}
+// Free global terrain tiles (AWS Open Data, Mapzen "terrarium" encoding),
+// for 3D and hillshade beyond the Cunningham LiDAR tiles.
+export const TERRARIUM = { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+  encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: 'Terrain: Mapzen terrain tiles on AWS Open Data' };
+
 const KIND_LABEL = { watercourse: 'Mapped watercourse', drainage_feature: 'Drainage feature', unmapped: 'Unassessed drainage' };
 
 export function buildRegistry(ctx) {
@@ -162,11 +183,18 @@ export function buildRegistry(ctx) {
     },
     {
       id: 'hillshade', group: 'Terrain', more: true, label: 'Hillshade', defaultOn: true, swatch: 'relief', opacity: 0.85,
-      sub: () => 'From LiDAR elevation',
+      sub: () => 'LiDAR in Cunningham, ~30 m terrain elsewhere',
       sources: () => ({
+        'dem-shade': { ...TERRARIUM },
         hillshade: { type: 'image', url: `${DATA}dem_hillshade.png`, coordinates: terrain.hillshade_corners },
       }),
-      layers: () => [{ id: 'hillshade', type: 'raster', source: 'hillshade', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }],
+      layers: (t = {}) => [
+        // region-wide relief from the global terrain tiles (hidden while you're looking at Cunningham up close)
+        { id: 'hillshade-region', type: 'hillshade', source: 'dem-shade',
+          paint: { 'hillshade-exaggeration': 0.35, 'hillshade-shadow-color': t.theme === 'light' ? '#3d4a44' : '#000000',
+            'hillshade-highlight-color': t.theme === 'light' ? '#ffffff' : '#c9d4cf', 'hillshade-accent-color': t.theme === 'light' ? '#5d6a64' : '#0d1110' } },
+        { id: 'hillshade', type: 'raster', source: 'hillshade', paint: { 'raster-fade-duration': 0, 'raster-resampling': 'linear' } },
+      ],
       opacityProps: { raster: 'raster-opacity' },
     },
     {
@@ -195,8 +223,11 @@ export function buildRegistry(ctx) {
     },
     {
       id: 'contours', group: 'Terrain', label: 'Contours', defaultOn: true, swatch: 'contour', control: 'contours',
-      sub: () => (ctx.contourMode === '1' ? '1 m where LiDAR exists, zoom in' : '5 m interval'),
-      sources: () => ({
+      sub: () => (ctx.contourMode === '1' ? '1 m where LiDAR exists, zoom in' : '5 m (LiDAR) · 10 m elsewhere'),
+      sources: (t = {}) => ({
+        'contours-live-srtm': { type: 'raster', tiles: [contourTilesUrl(t, 10)], tileSize: 512, attribution: 'Contours © State of Queensland' },
+        'contours-live-5m': { type: 'raster', tiles: [contourTilesUrl(t, 20)], tileSize: 512 },
+        'contours-live-1m': { type: 'raster', tiles: [contourTilesUrl(t, 30)], tileSize: 512 },
         'contours-5m': { type: 'geojson', data: `${DATA}contours_5m.geojson` },
         'contours-1m': { type: 'geojson', data: empty }, // loaded on demand (3 MB)
       }),
@@ -216,7 +247,9 @@ export function buildRegistry(ctx) {
           },
           paint: { 'text-color': t.contourIndex, 'text-halo-color': t.labelHalo, 'text-halo-width': 1.4 },
         });
-        return [line('contours-5m', 'contours-5m'), line('contours-1m', 'contours-1m'),
+        const live = (id, minzoom, maxzoom) => ({ id, type: 'raster', source: id, minzoom, maxzoom, paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 150 } });
+        return [live('contours-live-srtm', 0, 12.5), live('contours-live-5m', 11, 24), live('contours-live-1m', DISPLAY.contours.oneMetreMinZoom, 24),
+          line('contours-5m', 'contours-5m'), line('contours-1m', 'contours-1m'),
           label('contours-5m', 'contours-5m-label'), label('contours-1m', 'contours-1m-label')];
       },
     },
