@@ -93,11 +93,15 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* the app is the screen: pinning the body means nothing inside it can make the
+   page larger than the screen */
+body { position: fixed; inset: 0; }
+
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  overflow: clip; /* a panel sliding off-screen must never scroll or widen the page (the map would shift) */
+  overflow: clip; /* nothing may scroll or widen the page (the map would shift, or mobile browsers zoom out) */
   background: var(--bg);
   color: var(--text);
   font: 400 14px/1.45 var(--font-body);
@@ -143,15 +147,19 @@ a { color: var(--water); text-underline-offset: 2px; }
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
-  transition: transform var(--t-ui) var(--ease), opacity var(--t-ui) var(--ease);
+  transition: transform var(--t-ui) var(--ease), opacity var(--t-ui) var(--ease), visibility 0s;
 }
 
 .panel--left { left: var(--gap); width: var(--left-w); }
 .panel--right { right: var(--gap); width: var(--right-w); }
 
-.panel.is-collapsed { opacity: 0; pointer-events: none; }
-.panel--left.is-collapsed { transform: translateX(calc(-100% - var(--gap))); }
-.panel--right.is-collapsed { transform: translateX(calc(100% + var(--gap))); }
+/* Collapsing fades the panel out where it stands, nudged only as far as the
+   screen edge. Sliding it past the edge made the page wider than the screen,
+   and Android Chrome then zoomed the whole app out to fit. */
+.panel.is-collapsed { opacity: 0; pointer-events: none; visibility: hidden;
+  transition: transform var(--t-ui) var(--ease), opacity var(--t-ui) var(--ease), visibility 0s linear var(--t-ui); }
+.panel--left.is-collapsed { transform: translateX(calc(-1 * var(--gap))); }
+.panel--right.is-collapsed { transform: translateX(var(--gap)); }
 
 .panel__head {
   display: flex;
@@ -781,7 +789,7 @@ body.right-collapsed .maplibregl-ctrl-bottom-right { right: calc(var(--rail-w) +
     height: min(62vh, 520px);
     z-index: 11;
   }
-  .panel--right.is-collapsed { opacity: 1; pointer-events: auto; transform: translateY(calc(100% - 60px)); }
+  .panel--right.is-collapsed { opacity: 1; pointer-events: auto; visibility: visible; transform: translateY(calc(100% - 60px)); }
   .panel--right.is-collapsed .panel__body { visibility: hidden; }
   .panel--right .panel__head { cursor: pointer; padding-top: 18px; }
   .panel--right .panel__head::before {

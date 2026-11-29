@@ -241,6 +241,21 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
   check(phone.errors.length === 0, 'no console errors on phone', failures);
   await phone.ctx.close();
 
+  // Android tablet: collapsing a panel must not widen the page (Chrome would zoom the whole app out)
+  console.log('Tablet');
+  const tab = await openPage(browser, { ...devices['Galaxy Tab S4 landscape'] });
+  const width0 = await tab.page.evaluate(() => innerWidth);
+  for (const side of ['right', 'left']) {
+    await tab.page.click(`[data-collapse="${side}"]`); await tab.page.waitForTimeout(700);
+  }
+  const width1 = await tab.page.evaluate(() => innerWidth);
+  check(width1 === width0, `collapsing both panels keeps the page at screen width (${width0} → ${width1} px)`, failures);
+  check(await tab.page.isVisible('#rail-right') && !(await tab.page.isVisible('#panel-right .panel__body')), 'collapsed panel is hidden and its rail shown', failures);
+  await tab.page.click('#rail-right [data-expand="right"]'); await tab.page.waitForTimeout(700);
+  check(await tab.page.isVisible('#panel-right .mode-switch'), 'the right panel opens again from its rail', failures);
+  check(tab.errors.length === 0, 'no console errors on tablet', failures);
+  await tab.ctx.close();
+
   await browser.close();
   console.log(failures.length ? `\n${failures.length} failed` : '\nAll browser checks passed.');
   process.exit(failures.length ? 1 : 0);
