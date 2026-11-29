@@ -34,6 +34,8 @@ export function heatMapYears(climate, run, v, pond) {
   const years = [];
   for (let i = 0; i < climate.n; i++) if (i === climate.n - 1 || climate.year[i + 1] !== climate.year[i]) years.push(i);
   const som = new Float32Array(years.length * n * n).fill(NaN);
+  const inside = new Uint8Array(n * n); // 1 = inside the watered paddock
+  for (const cell of cells) if (cell.inside) inside[cell.r * n + cell.c] = 1;
   const feedbackOn = (pond?.system?.soil_feedback ?? 'on') !== 'off';
   for (const cell of cells) {
     const fb = makeFeedback(v, feedbackOn);
@@ -54,7 +56,7 @@ export function heatMapYears(climate, run, v, pond) {
     }
   }
   const baseSom = Float32Array.from(years, (i) => run.somB[i]);
-  return { n, cellM: CELL_M, radius, years: years.map((i) => climate.year[i]), yearEnd: years, som, baseSom, somStart: v.som_start_pct };
+  return { n, cellM: CELL_M, radius, years: years.map((i) => climate.year[i]), yearEnd: years, som, baseSom, somStart: v.som_start_pct, inside };
 }
 
 export { STATE };

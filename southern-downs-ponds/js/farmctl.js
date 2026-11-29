@@ -223,12 +223,14 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     out.push(out[0]);
     return out;
   }
-  // SOM ramp: dormant ochre → olive → living green, darker to brighter.
-  function somColour(v, start) {
-    const t = Math.max(0, Math.min(1, (v - (start - 0.3)) / 1.3));
-    const stops = [hex(css('--state-dormant')), hex(css('--state-stressed')), hex(css('--state-green'))];
-    const k = t < 0.5 ? 0 : 1, f = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
-    return stops[k].map((x, i) => Math.round(x + (stops[k + 1][i] - x) * f));
+  // Grass colour for a day: the pasture's state that day (green, stressed,
+  // dormant, frost), made deeper and richer as soil organic matter builds.
+  const STATE_TOKENS = ['--state-green', '--state-stressed', '--state-dormant', '--state-frost'];
+  function grassColour(stateRGB, state, som, start) {
+    const base = stateRGB[state] || stateRGB[1];
+    const t = Math.max(0, Math.min(1, (som - (start - 0.3)) / 1.3));
+    const k = 0.72 + 0.45 * t; // poorer soil reads paler and flatter
+    return base.map((x) => Math.max(0, Math.min(255, Math.round(x * k))));
   }
   function paintHeat() {
     for (const [, e] of heat) {
@@ -249,6 +251,10 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
       const y0 = Math.max(0, Math.floor(yf)), y1 = Math.min(h.years.length - 1, y0 + 1), f = Math.max(0, Math.min(1, yf - y0));
       const p = ponds().find((x) => x.id === e.id);
       const kx = p ? 111320 * Math.cos((p.irr[1] * Math.PI) / 180) : 1;
+      const run = results.get(e.id)?.run;
+      const d = run ? Math.min(day ?? run.stateI.length - 1, run.stateI.length - 1) : 0;
+      const stI = run ? run.stateI[d] : 0, stB = run ? run.stateB[d] : 0;
+      const stateRGB = STATE_TOKENS.map((t) => hex(css(t))); // read each paint: follows the theme
       for (let r = 0; r < h.n; r++) {
         for (let c = 0; c < h.n; c++) {
           const a = h.som[y0 * h.n * h.n + r * h.n + c];
@@ -256,8 +262,11 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
           const b = h.som[y1 * h.n * h.n + r * h.n + c];
           const base = h.baseSom[y0] + (h.baseSom[y1] - h.baseSom[y0]) * f;
           const cellLng = p ? p.irr[0] + ((c + 0.5) * h.cellM - (h.n * h.cellM) / 2) / kx : 0;
-          const val = compare || (split != null && cellLng < split) ? base : a + (b - a) * f;
-          const [R, G, B] = somColour(val, h.somStart);
+          const baseline = compare || (split != null && cellLng < split);
+          const val = baseline ? base : a + (b - a) * f;
+          // inside the watered paddock the grass follows the system; outside it, the unwatered baseline
+          const st = !baseline && h.inside?.[r * h.n + c] ? stI : stB;
+          const [R, G, B] = grassColour(stateRGB, st, val, h.somStart);
           const o = (r * h.n + c) * 4;
           img.data[o] = R; img.data[o + 1] = G; img.data[o + 2] = B; img.data[o + 3] = 205;
         }

@@ -169,7 +169,12 @@ export function createTimeline({ root, map, climate, farm }) {
     if (e.key === 'ArrowRight') setDay(day + SPEEDS[speed]);
     if (e.key === 'ArrowLeft') setDay(day - SPEEDS[speed]);
   });
-  window.addEventListener('resize', drawSpark);
+  // redraw at the new width whenever the bar changes size (window resize, or a
+  // side panel collapsing), so the sparkline is never stretched
+  let sparkFrame = 0;
+  const redrawSpark = () => { cancelAnimationFrame(sparkFrame); sparkFrame = requestAnimationFrame(drawSpark); };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(redrawSpark).observe(q('[data-spark]'));
+  else window.addEventListener('resize', redrawSpark);
   label();
   drawSpark();
 

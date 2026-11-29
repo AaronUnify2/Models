@@ -124,6 +124,8 @@ function setFill(range) {
 
 export function updateRowState(el, id, on) {
   el.querySelector(`[data-layer="${id}"]`)?.classList.toggle('is-off', !on);
+  const box = el.querySelector(`input[data-toggle="${id}"]`);
+  if (box && box.checked !== on) box.checked = on; // when the app changes it (e.g. zooming out shows the region)
 }
 
 export function updateSubs(el, registry) {

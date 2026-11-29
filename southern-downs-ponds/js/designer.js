@@ -154,7 +154,7 @@ export function createDesigner(root, h) {
       <div class="designer__head">
         <div style="flex:1;min-width:0"><div class="eyebrow">${esc(pond.name)}</div>
           <h3 class="designer__title">${r ? `${f1(r.run.geometry.capacity / 1000)} ML pond` : 'Pond'}</h3></div>
-        <button class="icon-btn" data-remove="${pond.id}" aria-label="Remove ${esc(pond.name)}" title="Remove pond"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+        <button class="remove-btn" data-remove="${pond.id}" aria-label="Remove ${esc(pond.name)}" title="Remove this pond (Delete key)"><svg aria-hidden="true"><use href="#i-trash"/></svg>Remove pond</button>
       </div>
       ${body}</section>`;
     root.querySelectorAll('input[type=range]').forEach((x) => x.style.setProperty('--fill', `${((x.value - x.min) / (x.max - x.min)) * 100}%`));

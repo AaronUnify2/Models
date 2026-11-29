@@ -91,6 +91,7 @@ html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
+  overflow: clip; /* a panel sliding off-screen must never scroll or widen the page (the map would shift) */
   background: var(--bg);
   color: var(--text);
   font: 400 14px/1.45 var(--font-body);
@@ -487,6 +488,10 @@ input[type='range']:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .designer { margin: 0 8px 12px; }
 .designer__head { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0 6px; }
+.remove-btn { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--panel-border);
+  background: transparent; color: var(--text-dim); font: 500 12px/1 var(--font-body); cursor: pointer; transition: color var(--t-ui) var(--ease), border-color var(--t-ui) var(--ease); }
+.remove-btn svg { width: 15px; height: 15px; }
+.remove-btn:hover, .remove-btn:focus-visible { color: var(--danger); border-color: var(--danger); }
 .designer__title { font-size: 20px; margin-top: 2px; }
 .designer__head .hint { margin-top: 4px; }
 .designer__warn { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 12px;
@@ -676,7 +681,9 @@ body.right-collapsed .timeline { right: calc(var(--rail-w) + var(--gap) * 2 + 4p
 .split__r { left: calc(var(--x) + 12px); color: var(--soil-live); }
 .toast { position: absolute; left: 50%; bottom: 80px; transform: translate(-50%, 10px); z-index: 30; padding: 8px 14px; border-radius: 10px; background: var(--panel-solid);
   border: 1px solid var(--panel-border); box-shadow: var(--shadow); font-size: 13px; opacity: 0; pointer-events: none; transition: opacity var(--t-ui) var(--ease), transform var(--t-ui) var(--ease); }
-.toast.is-on { opacity: 1; transform: translate(-50%, 0); }
+.toast.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.toast__action { margin-left: 12px; padding: 0; border: 0; background: none; color: var(--water); font: 600 13px/1 var(--font-body); cursor: pointer; }
+.toast__action:hover { text-decoration: underline; }
 .tour { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 25; width: min(420px, calc(100vw - 32px)); margin: 0;
   background: var(--panel-solid); box-shadow: var(--shadow); }
 .tour[hidden] { display: none; }

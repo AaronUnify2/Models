@@ -14,7 +14,7 @@ import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import {
-  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, setRegionView,
+  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, REGION_SWITCH_ZOOM,
   enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
   startPulse, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
@@ -36,6 +36,9 @@ async function boot() {
       'data/parcels.geojson', 'data/roads.geojson', 'data/rail.geojson', 'data/soils.geojson'].map(getJSON),
   );
   const reserveData = { parcels: parcelsFC, roads: roadsFC, rail: railFC };
+  // the council boundary sets how far the map can roam (optional: Stage 5 data)
+  const lgaFC = await getJSON('data/region/lga.geojson').catch(() => null);
+  const regionBbox = lgaFC ? boundsOf(lgaFC) : null;
   const climate = prepareClimate(silo);
 
   // ctx is read by the registry's label and style functions
@@ -66,7 +69,7 @@ async function boot() {
   renderHeadline($('#headline-left'), stats);
   const list = $('#layer-list');
   renderLayerList(list, registry, store.get(), {
-    onToggle: (id, on) => store.set((s) => ({ visible: { ...s.visible, [id]: on } })),
+    onToggle: (id, on) => { if (id === 'region') regionAuto = false; store.set((s) => ({ visible: { ...s.visible, [id]: on } })); },
     onOpacity: (id, v) => store.set((s) => ({ opacity: { ...s.opacity, [id]: v } })),
     onSegment: (kind, value) => store.set(kind === 'imagery' ? { imagery: value } : { contourMode: value }),
   });
@@ -90,6 +93,7 @@ async function boot() {
   const map = createMap({
     container: 'map',
     aoi,
+    regionBbox,
     onReady: async (m) => {
       addHatch(m, tok().danger);
       addRegistry(m, registry, tok());
@@ -152,7 +156,7 @@ async function boot() {
   const designer = createDesigner($('#designer'), {
     onSelect: (id) => store.set({ selectedPond: id }),
     onAdd: () => setPlaceMode(true),
-    onRemove: (id) => farm.removePond(id),
+    onRemove: (id) => removeWithUndo(id),
     onParam: (id, k, v) => setPondParams(id, { [k]: clampAssumption(ASSUMPTIONS[k], v) }),
     onSetting: (id, k, v) => store.set((st) => ({ ponds: st.ponds.map((p) => (p.id === id ? { ...p, system: { ...p.system, [k]: v } } : p)) })),
     onOptimise: (mode, area) => farm.optimise(mode, area, { progress: (x) => designer.optimiserProgress(x), done: (r) => designer.optimiserResult(r) }),
@@ -183,7 +187,19 @@ async function boot() {
     farm.addPond(lng, lat);
     renderInspector(inspector, [], null);
     expandPanel('right');
-    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 15.6), padding: framePadding(), duration: 1400 });
+    // centre it in the gap between the panels with an offset: passing `padding`
+    // here would stay on the map and make every later fitBounds fail
+    const pad = framePadding();
+    map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 15.6), offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 1400 });
+  }
+
+  // Remove a pond, with a few seconds to undo.
+  function removeWithUndo(id) {
+    const before = store.get();
+    const pond = before.ponds.find((p) => p.id === id);
+    if (!pond) return;
+    farm.removePond(id);
+    toast(`Removed ${pond.name}.`, { label: 'Undo', run: () => store.set({ ponds: before.ponds, selectedPond: id }) });
   }
 
   let placeHandler = null;
@@ -217,26 +233,42 @@ async function boot() {
   enableDrag(map, 'irrigated-fill', { onStart: (f) => !!f, onDrag: (id, ll) => farm.dragPaddock(id, ll, false), onDrop: (id, ll) => farm.dragPaddock(id, ll, true) });
 
   // ---------------------------------------------------------------- region-wide sites (loaded on demand)
+  // Shown by the layer toggle (which also zooms out to the council area) or
+  // automatically when you zoom out past the Cunningham detail.
   let regionLoaded = null;
-  async function showRegion() {
+  let regionByZoom = false; // the next show came from zooming out: don't move the map
+  let regionAuto = false;   // shown by zooming out, so zooming back in hides it again
+  function loadRegion() {
     if (!regionLoaded) {
-      regionLoaded = Promise.all([getJSON('data/region/sites.json'), getJSON('data/region/lga.geojson')]).then(([sites, lga]) => {
+      regionLoaded = getJSON('data/region/sites.json').then((sites) => {
         map.getSource('region-sites')?.setData(regionSitesGeoJSON(sites));
-        map.getSource('region-lga')?.setData(lga);
+        if (lgaFC) map.getSource('region-lga')?.setData(lgaFC);
         ctx.regionSummary = regionSummaryText(sites.summary);
         updateSubs(list, registry);
-        return boundsOf(lga);
       }).catch((err) => { regionLoaded = null; toast('Could not load the region-wide sites.'); throw err; });
     }
-    const b = await regionLoaded;
-    if (!store.get().visible.region) return;
-    setRegionView(map, aoi, true);
-    map.fitBounds(b, { padding: framePadding(), bearing: 0, pitch: 0, duration: 1200 });
+    return regionLoaded;
+  }
+  async function showRegion() {
+    await loadRegion();
+    if (regionByZoom) { regionByZoom = false; return; } // already zoomed out: don't move the map
+    if (regionBbox && store.get().visible.region) map.fitBounds(regionBbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 1200 });
   }
   function hideRegion() {
-    map.fitBounds(aoi.bbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 900 });
-    map.once('moveend', () => { if (!store.get().visible.region) setRegionView(map, aoi, false); });
+    if (map.getZoom() < REGION_SWITCH_ZOOM) map.fitBounds(aoi.bbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 900 });
   }
+  map.on('zoomend', () => {
+    if (!regionBbox) return;
+    const z = map.getZoom(), on = store.get().visible.region;
+    if (!on && z < REGION_SWITCH_ZOOM) {
+      regionByZoom = true; regionAuto = true;
+      store.set((s) => ({ visible: { ...s.visible, region: true } }));
+      toast('Showing pond sites across the whole Southern Downs. Zoom in for Cunningham detail.');
+    } else if (on && regionAuto && z >= REGION_SWITCH_ZOOM + 1) {
+      regionAuto = false;
+      store.set((s) => ({ visible: { ...s.visible, region: false } }));
+    }
+  });
 
   // ---------------------------------------------------------------- react to state
   store.subscribe((s, prev) => {
@@ -308,18 +340,30 @@ async function boot() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { clearInspector(); setPlaceMode(false); }
+    // Delete removes the selected pond (not while typing in a field)
+    const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !typing && store.get().selectedPond) {
+      e.preventDefault();
+      removeWithUndo(store.get().selectedPond);
+    }
   });
 }
 
 // Small transient message at the bottom of the map.
 let toastTimer = 0;
-export function toast(text) {
+export function toast(text, action = null) {
   let el = document.getElementById('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.textContent = text;
+  if (action) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'toast__action'; b.textContent = action.label;
+    b.onclick = () => { el.classList.remove('is-on'); action.run(); };
+    el.appendChild(b);
+  }
   el.classList.add('is-on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('is-on'), 3200);
+  toastTimer = setTimeout(() => el.classList.remove('is-on'), action ? 6000 : 3200);
 }
 
 // Debounce buffer rebuilds while a slider is dragged.

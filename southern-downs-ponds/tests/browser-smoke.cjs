@@ -130,9 +130,44 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
   check(await page.$eval('.tour', (el) => !el.hidden), 'tour opens', failures);
   await page.click('.tour [data-close]');
 
-  // remove both ponds
+  // grass colour follows the day (paddock heat map repaints with the timeline)
+  const heatPx = () => page.evaluate(() => {
+    const id = window.__map.getStyle().layers.find((l) => l.id.startsWith('heat-'))?.id;
+    const cv = id && window.__map.getSource(id)?.canvas;
+    if (!cv) return null;
+    return [...cv.getContext('2d').getImageData(cv.width / 2, cv.height / 2, 1, 1).data.slice(0, 3)].join(',');
+  });
+  const seen = new Set();
+  for (const f of [0.1, 0.35, 0.55, 0.75, 0.9]) {
+    await page.$eval('[data-range]', (el, f) => { el.value = Math.round(el.max * f); el.dispatchEvent(new Event('input', { bubbles: true })); }, f);
+    await page.waitForTimeout(300);
+    seen.add(await heatPx());
+  }
+  check(seen.size >= 3, `paddock colour changes over time (${seen.size} colours on 5 dates)`, failures);
+
+  // after placing ponds, the region switch still zooms out (a flyTo with padding used to block every later fit)
+  await page.click('[data-layer="region"] .switch'); await page.waitForTimeout(2500);
+  check(await page.evaluate(() => window.__map.getZoom() < 10), 'region switch zooms out to the whole council area after placing ponds', failures);
+  await page.click('[data-layer="region"] .switch'); await page.waitForTimeout(2000);
+  check(await page.evaluate(() => window.__map.getZoom() > 11), 'switching it off returns to Cunningham', failures);
+
+  // remove a pond, undo it, then remove both
+  await page.click('.designer [data-remove]'); await page.waitForTimeout(600);
+  await page.click('.toast__action'); await page.waitForTimeout(1200);
+  check(await page.$$eval('.pond-chip:not(.pond-chip--add)', (e) => e.length) === 2, 'undo brings a removed pond back', failures);
   for (let k = 0; k < 2; k++) { await page.click('.designer [data-remove]'); await page.waitForTimeout(600); }
   check(await page.$('.designer') === null, 'removing the ponds clears the designer', failures);
+
+  // zooming out shows the whole Southern Downs; zooming back in returns to Cunningham detail
+  await page.evaluate(() => window.__map.zoomTo(8.5, { duration: 0 })); await page.waitForTimeout(3000);
+  check(await page.evaluate(() => window.__map.getZoom() < 9) && await page.isChecked('input[data-toggle="region"]'), 'zooming out shows region-wide sites', failures);
+  await page.click('#reset-view'); await page.waitForTimeout(1500);
+  check(!(await page.isChecked('input[data-toggle="region"]')), 'zooming back in hides them again', failures);
+
+  // collapsing a panel never scrolls the page (the map would shift)
+  await page.click('[data-collapse="right"]'); await page.waitForTimeout(500);
+  check(await page.evaluate(() => window.scrollX === 0 && document.documentElement.scrollLeft === 0), 'collapsing the right panel leaves the map in place', failures);
+  await page.click('[data-expand="right"]'); await page.waitForTimeout(400);
 
   const visibleLayers = (id) => page.evaluate((layerId) => {
     const m = window.__map;

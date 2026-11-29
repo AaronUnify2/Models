@@ -11,7 +11,7 @@ import { distanceToLines } from './geo.js';
 const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
   'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'coarse-fill', 'landuse-fill'];
 
-export function createMap({ container, aoi, onReady }) {
+export function createMap({ container, aoi, regionBbox = null, onReady }) {
   const [minX, minY, maxX, maxY] = aoi.bbox;
   const map = new maplibregl.Map({
     container,
@@ -23,9 +23,10 @@ export function createMap({ container, aoi, onReady }) {
     },
     bounds: [[minX, minY], [maxX, maxY]],
     fitBoundsOptions: { padding: framePadding() },
-    maxBounds: padBounds(aoi.bbox, 0.08),
+    // free to roam the whole council area (or just the Cunningham box if the regional data is missing)
+    maxBounds: padBounds(regionBbox || aoi.bbox, regionBbox ? 0.15 : 0.08),
     maxZoom: DISPLAY.maxZoom,
-    minZoom: AREA_MIN_ZOOM,
+    minZoom: regionBbox ? REGION_MIN_ZOOM : AREA_MIN_ZOOM,
     attributionControl: { compact: true },
     dragRotate: true,
     pitchWithRotate: true,
@@ -47,17 +48,10 @@ export function framePadding() {
   return { top: 40, bottom: 40, left, right };
 }
 
-// The map is held to the Cunningham area; the region-wide layer lifts that.
+// Detailed Cunningham layers below this zoom give way to the region-wide view.
 export const AREA_MIN_ZOOM = 11;
-export function setRegionView(map, aoi, on) {
-  if (on) {
-    map.setMinZoom(7);
-    map.setMaxBounds(null);
-  } else {
-    map.setMaxBounds(padBounds(aoi.bbox, 0.08));
-    map.setMinZoom(AREA_MIN_ZOOM);
-  }
-}
+export const REGION_MIN_ZOOM = 7.5;
+export const REGION_SWITCH_ZOOM = 10.5;
 
 export function padBounds([a, b, c, d], f) {
   const dx = (c - a) * f, dy = (d - b) * f;
