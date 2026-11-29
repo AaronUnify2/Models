@@ -186,6 +186,15 @@
       "fetched": "2026-11-28",
       "notes": "1990-01-01 to 2026-11-27."
     },
+    "region/dams.geojson": {
+      "title": "Dam catchments and inflow estimates",
+      "source": "Catchments traced on the QLD DEM (gauges at 10 m, dam outlines at 30 m); flows from QLD water-monitoring gauges; published dam catchment areas",
+      "url": "https://water-monitoring.information.qld.gov.au/cgi/webservice.pl",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-29",
+      "notes": "Gauge records are old or short (see basis per dam); a guide to the order of magnitude.",
+      "features": 3
+    },
     "region/lga.geojson": {
       "title": "Southern Downs Regional Council boundary",
       "source": "QLD Administrative Boundaries Framework, layer 11 (Local Government area)",

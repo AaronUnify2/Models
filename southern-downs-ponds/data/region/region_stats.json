@@ -69,5 +69,29 @@
    "file": "../climate_silo.json",
    "median_annual_rain_mm": 597
   }
+ },
+ "runoff_gauges": {
+  "gauges": [
+   {
+    "name": "Sandy Creek at Granite Hills",
+    "station": "422356A",
+    "years": "1994\u20132000",
+    "n_years": 7,
+    "catchment_km2": 114.2,
+    "mean_mm": 123.5,
+    "median_mm": 103.5
+   },
+   {
+    "name": "Quart Pot Creek at Upper Eukey",
+    "station": "416304A",
+    "years": "1938\u20131962",
+    "n_years": 24,
+    "catchment_km2": 93.9,
+    "mean_mm": 71.9,
+    "median_mm": 44.1
+   }
+  ],
+  "avg_mean_mm": 97.7,
+  "avg_median_mm": 73.8
  }
 }

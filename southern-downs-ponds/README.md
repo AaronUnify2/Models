@@ -5,7 +5,7 @@ and rail drainage in the Southern Downs, QLD. A solar pump, tank and
 sprinklers carry that water into dry spells to keep pasture alive, so the
 soil builds organic matter over time. The full spec is in [SPEC.md](SPEC.md).
 
-**Status:** Stages 1 (the map), 2 (the site-finder), 3 (pond designer and daily simulation) and 4 (timeline, soil feedback, several ponds) are done. Stage 5 (the regional view) is under way: the region-wide site-finder is in; the regional economics are next.
+**Status:** Stages 1 (the map), 2 (the site-finder), 3 (pond designer and daily simulation) and 4 (timeline, soil feedback, several ponds) are done, and Stage 5 (the regional view: the economic case) is built.
 
 Personal exploration only, not a council or regulatory tool. The water rules
 and all prices are **unconfirmed placeholders**, adjustable in the app.
@@ -50,6 +50,7 @@ python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
 .venv/bin/python scripts/find_sites.py           # site-finder: candidates, drainage points, flow overlay
 .venv/bin/python scripts/fetch_region.py         # Stage 5: council area, herd, grazing land, town climates, vectors
 .venv/bin/python scripts/find_sites_region.py    # Stage 5: site-finder over the whole council area (~20 min)
+.venv/bin/python scripts/fetch_dams.py           # Stage 5: dam catchments and gauge inflows (~20 min)
 .venv/bin/python scripts/check_data.py
 ```
 
@@ -253,10 +254,68 @@ Switch on **Region-wide sites** (left panel) to load them. The map then zooms
 out to the whole council area, with a glow where sites cluster and dots from
 zoom 10.5. Coarse sites are drawn fainter and marked "≈".
 
-Not yet done: the regional herd and money view, which comes next. The BoM
-water storage site (bom.gov.au) is blocked from this environment (403), so
-the dam figures will come from the QLD water-monitoring service and
-Sunwater.
+## The regional view (Stage 5)
+
+Switch the right panel from **Farm** to **Region**. Move the slider to choose
+how many ponds are built. It takes the best sites first: those whose pond adds
+the most feed in droughts.
+
+**How it works** (`js/region.js`, run in a Web Worker):
+- **Groups:** the 8,039 sites fall into 80 groups by climate point, catchment
+  yield and how much road they drain.
+- **Representative ponds:** one pond per group, with the default kit, runs day
+  by day from 1990.
+- **Feed counted:** growth on days the watered paddock is green and the
+  unwatered one isn't, × grazing utilisation.
+- **Drought days:** days when at least half the climate points have been dry
+  for over 30 days. On those days the whole ration is bought in, so pond
+  feed replaces hay at the drought price.
+- **Capital and upkeep:** spent at the start and again each asset life;
+  upkeep every year.
+- **Destocking:** an optional curve, results shown both ways.
+
+**What it shows**, with the defaults:
+- **Drought feed:** with 1,000 ponds, under 0.1% of the herd's drought feed;
+  with all 8,039, about 0.1%.
+- **Worst drought:** the longest regional drought ran 82 days from July 2019.
+  By then the ponds have run dry, so watering only keeps paddocks alive and
+  they grow next to nothing. No number of sites carries even 25% of the herd
+  through it ("not reachable").
+- **Money:** 1,000 ponds cost about $34m (about $34k each) and avoid about
+  500 t of hay (about $0.3m) over 37 years. Net for the region over the
+  record: about −$105m.
+- **What would it take?** To carry a quarter of the herd through that drought:
+  about 44,000 ha kept green, needing about 114 GL in store when it starts.
+  All 8,039 ponds hold about 20 GL when full, though they would catch about
+  112 GL in an average year. **Storage, not catchment, is the limit.**
+- **Water taken from downstream.** 1,000 ponds would catch about 21 GL/yr,
+  3–4% of the council area's runoff (about 520–690 GL/yr from gauge runoff
+  depths).
+  - **Leslie Dam:** 62–74 GL/yr inflow; the ponds take about 1.5%.
+  - **Connolly Dam:** an estimate (no usable gauge), 10–13 GL/yr; about 2–3%.
+  - **Storm King Dam:** 4–7 GL/yr, and the ponds would take **14–22%**. The
+    panel warns, since that is the most likely objection to building at
+    scale. The traced outline is larger than the published catchment, so
+    this errs high.
+
+**Water data.** The BoM water storage site (bom.gov.au) is blocked from
+this environment (403), so `fetch_dams.py` uses the QLD water-monitoring
+service instead:
+- Runoff depth comes from the gauges above Leslie Dam (Sandy Creek at Granite
+  Hills, 1994–2000) and Storm King Dam (Quart Pot Creek at Upper Eukey,
+  1938–62), with gauge catchments traced at 10 m.
+- That depth is multiplied by each dam's published catchment area (Leslie
+  603, Storm King 93, Connolly 134 km²).
+- The dam outlines, used to tell which ponds sit above which dam, are traced
+  at 30 m. Leslie's matches its published area. The two smaller dams' outlines
+  come out larger, because D8 routing joins neighbouring valleys on the flat
+  granite plateau.
+
+The records are old or short, so treat these figures as the order of
+magnitude.
+
+**Not modelled:** drought hay prices would rise less if the region bought less
+hay (a second-order effect). Hay and all costs are unconfirmed placeholders.
 
 ## Data credits
 
