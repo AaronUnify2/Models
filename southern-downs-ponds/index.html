@@ -85,8 +85,13 @@
       </button>
     </header>
     <div class="panel__body">
+      <div class="mode-switch" role="tablist" aria-label="View">
+        <button type="button" role="tab" data-mode="farm" aria-selected="true">Farm</button>
+        <button type="button" role="tab" data-mode="region" aria-selected="false">Region</button>
+      </div>
       <div class="panel-tools" id="panel-tools"></div>
       <div id="designer"></div>
+      <div id="region-view" hidden></div>
       <div id="inspector" aria-live="polite"></div>
 
       <details class="section" id="assumptions">

@@ -488,6 +488,24 @@ Object.assign(ASSUMPTIONS, {
   optimiser_radius_m: { value: 1000, unit: 'm', min: 200, max: 5000, step: 100, label: 'Extra ponds within', group: 'Optimiser',
     note: 'When one pond cannot keep the area alive, the optimiser adds the next-best unconnected candidate sites within this distance of the paddock.',
     source: 'Owner, Nov 2026 (1 km).' },
+
+  // ---------------------------------------------------------------- Stage 5: the regional view
+  region_herd_head: { value: 76660, unit: 'head', min: 40000, max: 130000, step: 10, label: 'Regional cattle herd', group: 'Region',
+    note: 'Southern Downs cattle (meat and dairy). 2020–21 came straight after the 2019 drought, while herds were rebuilding; 2015–16 counted 81,937.',
+    source: 'ABS Agricultural Commodities, Australia, 2020–21 and 2015–16 (LGA data)', url: 'https://www.abs.gov.au/statistics/industry/agriculture/agricultural-commodities-australia' },
+  region_destock_frac: { value: 0.3, unit: 'fraction', min: 0, max: 0.8, step: 0.05, label: 'Herd sold off in a long drought', group: 'Region',
+    note: 'Share of the herd destocked by the time a drought has run its course (used when destocking is switched on).',
+    source: 'Judgement: Southern Downs herds fell sharply in 2018–19; adjust to taste.' },
+  region_destock_months: { value: 6, unit: 'months', min: 1, max: 24, step: 1, label: 'Destocking takes', group: 'Region',
+    note: 'How long into a drought the herd takes to fall to its low point.', source: 'Judgement.' },
+  region_restock_months: { value: 24, unit: 'months', min: 3, max: 60, step: 1, label: 'Rebuilding the herd takes', group: 'Region',
+    note: 'How long after a drought the herd takes to return to normal.', source: 'Judgement (breeding herds rebuild over 2–3 years).' },
+  export_net_fraction: { value: 0.7, unit: 'fraction', min: 0.3, max: 1, step: 0.05, label: 'Hay export: share kept after costs', group: 'Region',
+    note: 'If ponds grew more feed than the region needed, the share of the drought hay price kept after cutting, baling and freight.',
+    source: 'SPEC Stage 5 default.' },
+  region_water_warn_pct: { value: 10, unit: '% of inflow', min: 1, max: 50, step: 1, label: 'Warn when ponds take more than', group: 'Region',
+    note: 'The water check warns when ponds would catch more than this share of a dam\'s inflow or of the region\'s runoff.',
+    source: 'Judgement.' },
 });
 
 // Progressive disclosure: which assumptions a novice sees. 'basic' are always
@@ -533,6 +551,8 @@ export const SYSTEM_SETTINGS = {
     label: 'Soil feedback', note: 'SPEC §7.5. Rates are illustrative, not calibrated.' },
   catchment_improves: { value: 'off', options: { off: 'Only the irrigated paddock improves', on: 'Catchment pasture improves too' },
     label: 'Catchment pasture', note: 'If the catchment pasture improved as much as the irrigated paddock, more rain would soak in there and the pond would catch less: an honest trade-off (SPEC §7.5).' },
+  region_destock: { value: 'off', options: { off: 'Herd stays the same size', on: 'Herd is destocked in droughts' },
+    label: 'Regional herd in droughts', note: 'SPEC Stage 5: destocking means real demand falls in a long drought. Results are shown both ways.' },
   value_basis: { value: 'growth',
     options: { growth: 'Pasture grown, priced as hay', lower: 'Stocking rate: lower of feed or agistment', feed: 'Stocking rate: feed (hay)', agistment: 'Stocking rate: agistment' },
     label: 'Value a green day as',

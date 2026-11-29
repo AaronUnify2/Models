@@ -2,7 +2,8 @@
 // and score_region.mjs): compact rows → GeoJSON for the map, and the one-line
 // summary for the layer row. Pure: no DOM.
 
-export function regionSitesGeoJSON(data) {
+// pick: optional rank of each site in the regional build order (best first)
+export function regionSitesGeoJSON(data, pick = null) {
   const ix = Object.fromEntries(data.fields.map((f, i) => [f, i]));
   const towns = (data.summary?.climate_points || []).map((p) => p.name);
   return {
@@ -12,6 +13,7 @@ export function regionSitesGeoJSON(data) {
       id: i,
       properties: {
         rank: i + 1,
+        pick: pick ? pick[i] : i,
         score: r[ix.score],
         expected_ML: r[ix.expected_ML],
         dist_road_m: r[ix.dist_road_m],

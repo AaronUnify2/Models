@@ -58,10 +58,10 @@ export function buildRegistry(ctx) {
         const size = ['interpolate', ['linear'], ['get', 'score'], 30, 1.6, 60, 2.6, 80, 4.5, 100, 8];
         const coarse = ['==', ['get', 'dem'], 'coarse'];
         return [
-          { id: 'sites-pulse', type: 'circle', source: 'sites', filter: ['<=', ['get', 'rank'], 10],
+          { id: 'sites-pulse', type: 'circle', source: 'sites', minzoom: 10.5, filter: ['<=', ['get', 'rank'], 10],
             paint: { 'circle-radius': 10, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': t.water,
               'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0.5, 'circle-pitch-alignment': 'map' } },
-          { id: 'sites-circle', type: 'circle', source: 'sites',
+          { id: 'sites-circle', type: 'circle', source: 'sites', minzoom: 10.5,
             layout: { 'circle-sort-key': ['get', 'score'] },
             paint: {
               'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, ['*', size, 0.8], 16, ['*', size, 1.6]],
@@ -72,10 +72,10 @@ export function buildRegistry(ctx) {
               'circle-stroke-opacity': ['case', coarse, 0.8, 0.9],
               'circle-blur': ['case', coarse, 0.15, 0],
             } },
-          { id: 'sites-badge-bg', type: 'circle', source: 'sites', filter: ['<=', ['get', 'rank'], 5],
+          { id: 'sites-badge-bg', type: 'circle', source: 'sites', minzoom: 10.5, filter: ['<=', ['get', 'rank'], 5],
             paint: { 'circle-radius': 10, 'circle-color': t.panelSolid, 'circle-stroke-color': ['case', coarse, t.textDim, t.water],
               'circle-stroke-width': 2, 'circle-translate': [0, -16], 'circle-translate-anchor': 'viewport' } },
-          { id: 'sites-badge', type: 'symbol', source: 'sites', filter: ['<=', ['get', 'rank'], 5],
+          { id: 'sites-badge', type: 'symbol', source: 'sites', minzoom: 10.5, filter: ['<=', ['get', 'rank'], 5],
             layout: { 'text-field': ['case', coarse, ['concat', '≈', ['to-string', ['get', 'rank']]], ['to-string', ['get', 'rank']]],
               'text-font': ['Noto Sans Medium'], 'text-size': 11, 'text-offset': [0, -1.45], 'text-allow-overlap': true, 'text-ignore-placement': true },
             paint: { 'text-color': ['case', coarse, t.textDim, t.water] } },
@@ -90,7 +90,7 @@ export function buildRegistry(ctx) {
       sub: () => 'Approximate culverts and drain outlets',
       sources: () => ({ 'drain-points': { type: 'geojson', data: `${DATA}drain_points.geojson` } }),
       layers: (t) => [{
-        id: 'drain-points', type: 'circle', source: 'drain-points',
+        id: 'drain-points', type: 'circle', source: 'drain-points', minzoom: 10.5,
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 12, 1.8, 16, 4], 'circle-color': t.water,
           'circle-opacity': 0.9, 'circle-stroke-color': t.bg, 'circle-stroke-width': 1 },
       }],
@@ -269,10 +269,13 @@ export function buildRegistry(ctx) {
     {
       id: 'region', group: 'Region', label: 'Region-wide sites', defaultOn: false, swatch: 'dot', swatchToken: 'water',
       sub: () => ctx.regionSummary || 'Whole Southern Downs, 5 m grid · loads when switched on',
-      sources: () => ({ 'region-sites': { type: 'geojson', data: empty }, 'region-lga': { type: 'geojson', data: empty } }),
+      sources: () => ({ 'region-sites': { type: 'geojson', data: empty }, 'region-lga': { type: 'geojson', data: empty }, 'region-dams': { type: 'geojson', data: empty } }),
       layers: (t) => {
         const coarse = ['==', ['get', 'coarse'], 1];
         return [
+          { id: 'region-dams-fill', type: 'fill', source: 'region-dams', paint: { 'fill-color': t.water, 'fill-opacity': 0.06 } },
+          { id: 'region-dams-line', type: 'line', source: 'region-dams', layout: lineCap,
+            paint: { 'line-color': t.water, 'line-width': 1.2, 'line-opacity': 0.7, 'line-dasharray': [3, 2] } },
           { id: 'region-lga-line', type: 'line', source: 'region-lga', layout: lineCap,
             paint: { 'line-color': t.outline, 'line-width': 1.6, 'line-dasharray': [5, 2.5, 1, 2.5], 'line-opacity': 0.9 } },
           // a soft glow where sites cluster, fading out as you zoom in to the dots
@@ -287,9 +290,13 @@ export function buildRegistry(ctx) {
             paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10.5, 1.5, 15, ['interpolate', ['linear'], ['get', 'score'], 40, 2.5, 100, 6]],
               'circle-color': t.water, 'circle-opacity': ['case', coarse, 0.45, 0.95],
               'circle-stroke-color': t.water, 'circle-stroke-width': ['case', coarse, 0.8, 0], 'circle-stroke-opacity': 0.8 } },
+          // the ponds the regional view has built (best first); filter set by the pond-count slider
+          { id: 'region-chosen', type: 'circle', source: 'region-sites', filter: ['<', ['get', 'pick'], 0],
+            paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 12, 3.2, 15, 5],
+              'circle-color': t.water, 'circle-stroke-color': t.theme === 'light' ? '#ffffff' : '#0d1110', 'circle-stroke-width': 0.6 } },
         ];
       },
-      interactive: ['region-sites-circle'],
+      interactive: ['region-sites-circle', 'region-dams-fill'],
     },
 
     // ------------------------------------------------------------------ land
@@ -468,6 +475,15 @@ export function describe(layerId, props, ctx) {
             ['To road or rail', `${dash(p.dist_road_m)} m`], ['Climate from', dash(p.town)],
             ['Elevation', p.coarse === 1 ? '30 m (no LiDAR)' : '1 m LiDAR, analysed at 5 m']],
           note: 'From the region-wide site-finder on a 5 m grid with default settings. Coarser than the Cunningham view, so check on the ground.' },
+      };
+    }
+    case 'region-dams-fill': {
+      const range = `${Number(p.inflow_ML_median ?? 0).toLocaleString('en-AU')}–${Number(p.inflow_ML_mean ?? 0).toLocaleString('en-AU')} ML/yr`;
+      return {
+        tip: `<b>${dash(p.name)} catchment</b> <span>${dash(p.catchment_km2)} km² · inflow ≈ ${range}</span>`,
+        card: { title: `${dash(p.name)} catchment`, chip: p.estimated ? ['Estimated', 'warn'] : ['Gauged'],
+          rows: [['Catchment (traced)', `${dash(p.catchment_km2)} km²`], ['Published', p.published_km2 ? `${p.published_km2} km²` : '–'], ['Inflow (median–mean year)', range]],
+          note: dash(p.basis) },
       };
     }
     case 'drain-points':

@@ -169,6 +169,24 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
   check(await page.evaluate(() => window.scrollX === 0 && document.documentElement.scrollLeft === 0), 'collapsing the right panel leaves the map in place', failures);
   await page.click('[data-expand="right"]'); await page.waitForTimeout(400);
 
+  // Stage 5: the Region view
+  await page.click('.mode-switch [data-mode="region"]');
+  await page.waitForSelector('.rv-hero', { timeout: 60000 });
+  check(await page.evaluate(() => window.__map.getZoom() < 10), 'Region view zooms out to the council area', failures);
+  check(/drought days/.test(await page.textContent('.rv-hero')), 'Region headline shows the drought-feed share', failures);
+  const capital = async () => (await page.textContent('.rv-facts li:nth-child(3) b')).trim();
+  const cap1000 = await capital();
+  await page.$eval('#rv-n', (el) => { el.value = 2000; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.waitForFunction((c) => document.querySelector('.rv-facts li:nth-child(3) b')?.textContent.trim() !== c, cap1000, { timeout: 30000 }).catch(() => {});
+  check(cap1000 !== await capital(), `pond-count slider re-runs the region (${cap1000} → ${await capital()})`, failures);
+  for (const k of ['money', 'needed', 'takes', 'water']) await page.click(`details[data-open="${k}"] > summary`);
+  await page.waitForTimeout(600);
+  check(await page.$('[data-chart="bars"] svg') !== null && await page.$('[data-chart="net"] svg') !== null, 'money-flow charts drawn', failures);
+  check(await page.$$eval('details[data-open="water"] tbody tr', (r) => r.length) === 4, 'water check lists the three dams and the whole region', failures);
+  check(await page.$$eval('details[data-open="takes"] tbody tr', (r) => r.length) === 4, '"What would it take?" table filled in', failures);
+  await page.click('.mode-switch [data-mode="farm"]'); await page.waitForTimeout(1500);
+  check(await page.evaluate(() => window.__map.getZoom() > 11) && await page.isVisible('#timeline'), 'Farm view returns to Cunningham with the timeline', failures);
+
   const visibleLayers = (id) => page.evaluate((layerId) => {
     const m = window.__map;
     return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;

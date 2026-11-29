@@ -32,6 +32,10 @@
   --state-dormant: #6e4c22;
   --state-frost: #4d5a62;
 
+  /* regional charts: hay bought vs grass from ponds (validated pair, dark surface) */
+  --series-hay: #c08a3e;
+  --series-ponds: #22aac4;
+
   --track: rgba(255, 255, 255, 0.14);
   --shadow: 0 10px 40px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
   --glow-water: 0 0 18px rgba(79, 209, 232, 0.35);
@@ -77,6 +81,8 @@
   --state-stressed: #7f9140;
   --state-dormant: #c49c5e;
   --state-frost: #b8c2c8;
+  --series-hay: #a35f12;
+  --series-ponds: #00809a;
   --track: rgba(10, 30, 20, 0.16);
   --shadow: 0 10px 34px rgba(20, 40, 30, 0.18), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
   --glow-water: 0 0 0 transparent;
@@ -793,3 +799,47 @@ body.right-collapsed .maplibregl-ctrl-bottom-right { right: calc(var(--rail-w) +
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; }
 }
+
+/* ---------------------------------------------------------------- Stage 5: Farm | Region */
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; margin: 0 0 12px; border-radius: 10px; background: var(--track); }
+.mode-switch button { padding: 7px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text-dim); font: 600 13px/1 var(--font-body); cursor: pointer; }
+.mode-switch button[aria-selected='true'] { background: var(--panel-solid); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+body.mode-region #panel-tools, body.mode-region #designer, body.mode-region .timeline { display: none; }
+
+.region { display: grid; gap: 12px; transition: opacity var(--t-ui) var(--ease); }
+.region.is-busy { opacity: 0.6; }
+.rv-count label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--text-dim); }
+.rv-count output { font: 600 20px/1 var(--font-display); color: var(--text); }
+.rv-count small { margin-left: auto; }
+.rv-count input { width: 100%; margin: 8px 0 2px; }
+.rv-hero { display: flex; gap: 12px; align-items: center; }
+.rv-hero__num { font: 600 40px/1 var(--font-display); color: var(--series-ponds); letter-spacing: -0.02em; }
+.rv-hero__txt { font-size: 13px; line-height: 1.35; }
+.rv-hero__sub { display: block; margin-top: 3px; color: var(--text-dim); font-size: 12px; }
+.rv-gauge__bar { display: flex; gap: 2px; height: 12px; border-radius: 6px; overflow: hidden; }
+.rv-gauge__ponds { background: var(--series-ponds); border-radius: 6px 0 0 6px; }
+.rv-gauge__hay { background: var(--series-hay); border-radius: 0 6px 6px 0; }
+.rv-gauge__bar .rv-gauge__hay:first-child { border-radius: 6px; }
+.rv-gauge .chart__legend { margin-top: 6px; }
+.rv-facts, .rv-compare { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rv-facts li, .rv-compare li { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--text-dim); }
+.rv-facts b, .rv-compare b { color: var(--text); font: 600 15px/1.2 var(--font-display); }
+.rv-facts b.is-neg { color: var(--danger); }
+.rv-other { margin: 0; }
+.link-btn { padding: 0; border: 0; background: none; color: var(--water); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.rv-hint { margin-left: auto; color: var(--warn); display: inline-flex; }
+.rv-hint svg, .rv-alert svg { width: 15px; height: 15px; }
+.rv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 4px 0 8px; }
+.rv-table th { text-align: left; font-weight: 500; color: var(--text-dim); padding: 4px 6px 4px 0; border-bottom: 1px solid var(--track); }
+.rv-table td { padding: 5px 6px 5px 0; border-bottom: 1px solid var(--track); }
+.rv-table th:not(:first-child), .rv-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.rv-table tr.rv-warn td { color: var(--warn); }
+.rv-no { color: var(--text-dim); font-style: italic; }
+.rv-est { color: var(--warn); cursor: help; }
+.rv-alert { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; background: rgba(242, 184, 75, 0.1); color: var(--text); font-size: 12.5px; margin: 0 0 8px; }
+.rv-alert svg { flex: none; color: var(--warn); margin-top: 1px; }
+.rv-chart { position: relative; margin-bottom: 6px; }
+.rv-bar--hay { fill: var(--series-hay); }
+.rv-bar--ponds { fill: var(--series-ponds); }
+.rv-dot { fill: var(--series-ponds); stroke: var(--panel-solid); stroke-width: 2; }
+.rv-tablev summary { cursor: pointer; font-size: 12px; color: var(--text-dim); }

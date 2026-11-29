@@ -13,6 +13,7 @@ import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
 import { buildRegistry } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
+import { createRegionView } from './regionview.js';
 import {
   addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, REGION_SWITCH_ZOOM,
   enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
@@ -58,6 +59,7 @@ async function boot() {
     selectedSite: null,
     ponds: [],
     selectedPond: null,
+    mode: 'farm',
     advanced: (() => { try { return localStorage.getItem('sdp-advanced') === '1'; } catch (e) { return false; } })(),
     system: Object.fromEntries(Object.entries(SYSTEM_SETTINGS).map(([k, x]) => [k, x.value])),
     theme: document.documentElement.dataset.theme || 'dark',
@@ -236,15 +238,17 @@ async function boot() {
   // Shown by the layer toggle (which also zooms out to the council area) or
   // automatically when you zoom out past the Cunningham detail.
   let regionLoaded = null;
+  let regionPick = null;     // build order of the region-wide sites (from the regional model)
   let regionByZoom = false; // the next show came from zooming out: don't move the map
   let regionAuto = false;   // shown by zooming out, so zooming back in hides it again
   function loadRegion() {
     if (!regionLoaded) {
       regionLoaded = getJSON('data/region/sites.json').then((sites) => {
-        map.getSource('region-sites')?.setData(regionSitesGeoJSON(sites));
+        map.getSource('region-sites')?.setData(regionSitesGeoJSON(sites, regionPick));
         if (lgaFC) map.getSource('region-lga')?.setData(lgaFC);
         ctx.regionSummary = regionSummaryText(sites.summary);
         updateSubs(list, registry);
+        return sites;
       }).catch((err) => { regionLoaded = null; toast('Could not load the region-wide sites.'); throw err; });
     }
     return regionLoaded;
@@ -258,7 +262,7 @@ async function boot() {
     if (map.getZoom() < REGION_SWITCH_ZOOM) map.fitBounds(aoi.bbox, { padding: framePadding(), bearing: 0, pitch: 0, duration: 900 });
   }
   map.on('zoomend', () => {
-    if (!regionBbox) return;
+    if (!regionBbox || store.get().mode === 'region') return;
     const z = map.getZoom(), on = store.get().visible.region;
     if (!on && z < REGION_SWITCH_ZOOM) {
       regionByZoom = true; regionAuto = true;
@@ -269,6 +273,53 @@ async function boot() {
       store.set((s) => ({ visible: { ...s.visible, region: false } }));
     }
   });
+
+  // ---------------------------------------------------------------- the Region view (Stage 5)
+  const once = (fn) => { let p = null; return () => (p ||= fn()); };
+  const getDams = once(() => getJSON('data/region/dams.geojson'));
+  const getStats = once(() => getJSON('data/region/region_stats.json'));
+  const getSilos = once(async () => {
+    const st = await getStats();
+    return Promise.all(Object.values(st.climate_points).map((c) => getJSON(`data/region/${c.file}`)));
+  });
+  const regionView = createRegionView({
+    root: $('#region-view'), store, getSites: loadRegion, getDams, getStats, getSilos,
+    onPicks: async (pick) => {
+      regionPick = pick;
+      const sites = await loadRegion();
+      map.getSource('region-sites')?.setData(regionSitesGeoJSON(sites, pick));
+      setChosen(regionView.count());
+    },
+    onCount: (n) => setChosen(n),
+  });
+  function setChosen(n) {
+    if (map.getLayer('region-chosen')) map.setFilter('region-chosen', ['<', ['get', 'pick'], store.get().mode === 'region' ? n : -1]);
+  }
+  async function setMode(mode) {
+    if (store.get().mode === mode) return;
+    store.set({ mode });
+  }
+  document.querySelectorAll('.mode-switch [data-mode]').forEach((b) => (b.onclick = () => setMode(b.dataset.mode)));
+  async function applyMode(mode) {
+    const region = mode === 'region';
+    document.body.classList.toggle('mode-region', region);
+    document.querySelectorAll('.mode-switch [data-mode]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.mode === mode)));
+    $('#region-view').hidden = !region;
+    $('#right-title').textContent = region ? 'Regional view' : 'Pond designer';
+    if (region) {
+      expandPanel('right');
+      regionAuto = false;
+      if (!store.get().visible.region) store.set((s) => ({ visible: { ...s.visible, region: true } }));
+      else showRegion();
+      getDams().then((d) => map.getSource('region-dams')?.setData(d)).catch(() => {});
+      regionView.show();
+      setChosen(regionView.count());
+    } else {
+      setChosen(-1);
+      map.getSource('region-dams')?.setData({ type: 'FeatureCollection', features: [] });
+      if (store.get().visible.region) store.set((s) => ({ visible: { ...s.visible, region: false } }));
+    }
+  }
 
   // ---------------------------------------------------------------- react to state
   store.subscribe((s, prev) => {
@@ -299,6 +350,9 @@ async function boot() {
       if (s.ponds.length !== prev.ponds.length) renderDesigner();
     }
     if (s.selectedPond !== prev.selectedPond) { farm.refresh(); renderDesigner(); }
+    if (s.mode !== prev.mode) applyMode(s.mode);
+    if (s.mode === 'region' && (s.values !== prev.values || s.system !== prev.system)) regionView.refresh();
+    if (s.mode === 'region' && s.advanced !== prev.advanced) regionView.render();
     if (s.advanced !== prev.advanced) {
       try { localStorage.setItem('sdp-advanced', s.advanced ? '1' : '0'); } catch (e) { /* storage blocked */ }
       document.body.classList.toggle('advanced', s.advanced);

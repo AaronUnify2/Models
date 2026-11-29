@@ -9,8 +9,11 @@ import { calibrationReport } from './sim/calibration.js';
 import { pondValues, pondSettings } from './farm.js';
 import { heatMapYears } from './heatmap.js';
 import { optimise } from './optimiser.js';
+import { buildRegion, damOfSites, pondsNeeded, regionResult, spells, waterCheck, whatItTakes } from './region.js';
+import { dateOf } from './sim/climate.js';
 
 let climate = null;
+let region = null; // the regional model: built once per set of assumptions, reused as the pond count changes
 
 self.onmessage = (e) => {
   const msg = e.data;
@@ -37,6 +40,43 @@ self.onmessage = (e) => {
         out.push({ ...r, run, leaky, heat });
       }
       self.postMessage({ type: 'farm', seq: msg.seq, results: out, calibration: cal }, transfer);
+      return;
+    }
+    if (msg.type === 'region-init') {
+      region = { data: msg.data, climates: msg.silos.map(prepareClimate), dams: msg.dams, stats: msg.stats, key: null, ctx: null };
+      region.damIndex = damOfSites(msg.data, msg.dams);
+      self.postMessage({ type: 'region-ready', seq: msg.seq });
+      return;
+    }
+    if (msg.type === 'region') {
+      const key = JSON.stringify([msg.values, msg.system]);
+      let rebuilt = false;
+      if (key !== region.key) {
+        region.ctx = buildRegion(region.climates, region.data, msg.values, msg.system);
+        region.key = key;
+        rebuilt = true;
+      }
+      const ctx = region.ctx;
+      const destock = msg.system.region_destock === 'on';
+      const strip = (r) => { const { counts, ...rest } = r; return rest; };
+      const result = strip(regionResult(ctx, msg.N, { destock }));
+      const other = regionResult(ctx, msg.N, { destock: !destock });
+      const targets = [0.25, 0.5, 0.75, 1];
+      const g = region.stats.runoff_gauges;
+      const area = region.stats.council.area_km2;
+      const runoff = g ? [area * g.avg_median_mm, area * g.avg_mean_mm] : [null, null];
+      const sp = spells(ctx.drought);
+      const label = (i) => dateOf(ctx.climate, i);
+      self.postMessage({
+        type: 'region', seq: msg.seq, result,
+        other: { droughtShare: other.droughtShare, worstShare: other.worst?.share ?? 0, hayAvoidedT: other.hayAvoidedT },
+        needed: pondsNeeded(ctx, targets, { destock }),
+        takes: whatItTakes(ctx, targets, { destock }),
+        water: { low: waterCheck(ctx, msg.N, region.damIndex, region.dams, runoff[1]), high: waterCheck(ctx, msg.N, region.damIndex, region.dams, runoff[0]) },
+        worst: sp.length ? { start: label(sp[0][0]), end: label(sp[0][1]), days: sp[0][1] - sp[0][0] + 1 } : null,
+        droughtDays: ctx.drought.reduce((a, b) => a + b, 0), days: ctx.n,
+        groups: ctx.groups.length, siteRank: rebuilt ? Int32Array.from(ctx.siteRank) : null,
+      });
       return;
     }
     if (msg.type === 'optimise') {
