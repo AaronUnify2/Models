@@ -11,8 +11,8 @@ import { distanceToLines } from './geo.js';
 const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
   'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'coarse-fill', 'landuse-fill'];
 
-export function createMap({ container, aoi, regionBbox = null, onReady }) {
-  const [minX, minY, maxX, maxY] = aoi.bbox;
+export function createMap({ container, aoi, regionBbox = null, startBbox = null, onReady }) {
+  const [minX, minY, maxX, maxY] = startBbox || aoi.bbox;
   const map = new maplibregl.Map({
     container,
     style: {

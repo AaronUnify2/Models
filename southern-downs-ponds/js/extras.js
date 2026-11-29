@@ -123,6 +123,7 @@ export function createExtras({ map, store, farm, climate, timeline, expandPanel,
   function show(i) {
     at = i;
     const s = steps[i];
+    if (store.get().mode === 'region') store.set({ mode: 'farm' }); // the tour is about placing ponds
     card.hidden = false;
     card.innerHTML = `<div class="eyebrow">Tour · ${i + 1} of ${steps.length}</div><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p>
       <div class="tour__nav"><button class="btn btn--small" data-close>Close</button><span style="flex:1"></span>

@@ -73,6 +73,18 @@ export function contourTilesUrl(t = {}, layerId = 10) {
   return `${CONTOUR_SERVICE}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image`
     + `&dynamicLayers=${encodeURIComponent(JSON.stringify(dyn))}`;
 }
+// Property boundaries beyond the Cunningham box, drawn live by the QLD cadastre
+// service: outlines only, labels off, so no lot/plan numbers appear (and none
+// are stored in this repo).
+const CADASTRE_SERVICE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer';
+export function cadastreTilesUrl(t = {}) {
+  const [r, g, b, a] = rgbaOf(t.parcel || 'rgba(255,255,255,0.3)');
+  const dyn = [{ id: 4, source: { type: 'mapLayer', mapLayerId: 4 }, drawingInfo: { showLabels: false, renderer: { type: 'simple',
+    symbol: { type: 'esriSFS', style: 'esriSFSNull', outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [r, g, b, Math.max(110, a)], width: 0.75 } } } } }];
+  return `${CADASTRE_SERVICE}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image`
+    + `&dynamicLayers=${encodeURIComponent(JSON.stringify(dyn))}`;
+}
+
 // Free global terrain tiles (AWS Open Data, Mapzen "terrarium" encoding),
 // for 3D and hillshade beyond the Cunningham LiDAR tiles.
 export const TERRARIUM = { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
@@ -369,9 +381,14 @@ export function buildRegistry(ctx) {
     },
     {
       id: 'parcels', group: 'Land', label: 'Property boundaries', defaultOn: true, swatch: 'line', swatchToken: 'parcel',
-      sub: () => 'Boundaries only, no lot/plan numbers',
-      sources: () => ({ parcels: { type: 'geojson', data: `${DATA}parcels.geojson`, generateId: true } }),
+      sub: () => 'Boundaries only, no lot/plan numbers · whole region from zoom 12',
+      sources: (t = {}) => ({
+        'parcels-live': { type: 'raster', tiles: [cadastreTilesUrl(t)], tileSize: 512, attribution: 'Cadastre © State of Queensland' },
+        parcels: { type: 'geojson', data: `${DATA}parcels.geojson`, generateId: true },
+      }),
       layers: (t) => [
+        // outside Cunningham (and zoomed in far enough for outlines to mean something): live, not clickable
+        { id: 'parcels-live', type: 'raster', source: 'parcels-live', minzoom: 12, paint: { 'raster-opacity': 1, 'raster-fade-duration': 150 } },
         { id: 'parcels-fill', type: 'fill', source: 'parcels',
           paint: { 'fill-color': ['case', ['boolean', ['feature-state', 'selected'], false], t.water, t.text],
             'fill-opacity': ['case', ['boolean', ['feature-state', 'selected'], false], 0.1,

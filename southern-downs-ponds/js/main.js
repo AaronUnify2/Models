@@ -11,7 +11,7 @@ import { createTimeline } from './timeline.js';
 import { createExtras } from './extras.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
-import { buildRegistry, contourTilesUrl, topoTilesUrl } from './layers.js';
+import { buildRegistry, cadastreTilesUrl, contourTilesUrl, topoTilesUrl } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import { createRegionView } from './regionview.js';
 import {
@@ -40,6 +40,9 @@ async function boot() {
   // the council boundary sets how far the map can roam (optional: Stage 5 data)
   const lgaFC = await getJSON('data/region/lga.geojson').catch(() => null);
   const regionBbox = lgaFC ? boundsOf(lgaFC) : null;
+  // the app opens in the Region view the first time, then in whichever view was used last
+  const savedMode = (() => { try { return localStorage.getItem('sdp-mode'); } catch (e) { return null; } })();
+  const startMode = regionBbox && (savedMode ?? 'region') === 'region' ? 'region' : 'farm';
   const climate = prepareClimate(silo);
 
   // ctx is read by the registry's label and style functions
@@ -96,6 +99,7 @@ async function boot() {
     container: 'map',
     aoi,
     regionBbox,
+    startBbox: startMode === 'region' ? regionBbox : null,
     onReady: async (m) => {
       addHatch(m, tok().danger);
       addRegistry(m, registry, tok());
@@ -106,13 +110,15 @@ async function boot() {
       startPulse(m);
       timeline = createTimeline({ root: $('#timeline'), map, climate, farm, store });
       createExtras({ map, store, farm, climate, timeline, expandPanel, collapsePanel, toast, aoi });
-      if (farm.restore()) toast('Restored your last design (saved in this browser).');
+      if (farm.restore() && startMode === 'farm') toast('Restored your last design (saved in this browser).');
       await updateBuffer(m, store.get().values.watercourse_buffer_m);
       // region-wide regulatory watercourses, loaded once the map is up (≈1 MB sent)
       getJSON('data/region/watercourses_wim.geojson')
         .then((fc) => addRegionWim(m, fc, store.get().values.watercourse_buffer_m))
         .catch(() => { /* Stage 5 data missing: Cunningham only */ });
       document.body.classList.add('map-ready');
+      // open in the Region view only once the map counts as ready, so its layers apply
+      if (startMode === 'region') store.set({ mode: 'region' });
     },
   });
   window.__map = map; // handy for debugging in the console
@@ -131,6 +137,7 @@ async function boot() {
       return (l) => byMode(l) && (l.startsWith('contours-live') ? !detail : true);
     }
     if (id === 'hillshade') return (l) => (l === 'hillshade-region' ? !detail : true);
+    if (id === 'parcels') return (l) => (l === 'parcels-live' ? !detail : true);
     return () => true;
   }
   function applyVisibility(m, id) {
@@ -367,7 +374,10 @@ async function boot() {
       if (s.ponds.length !== prev.ponds.length) renderDesigner();
     }
     if (s.selectedPond !== prev.selectedPond) { farm.refresh(); renderDesigner(); }
-    if (s.mode !== prev.mode) applyMode(s.mode);
+    if (s.mode !== prev.mode) {
+      applyMode(s.mode);
+      try { localStorage.setItem('sdp-mode', s.mode); } catch (e) { /* storage blocked */ }
+    }
     if (s.mode === 'region' && (s.values !== prev.values || s.system !== prev.system)) regionView.refresh();
     if (s.mode === 'region' && s.advanced !== prev.advanced) regionView.render();
     if (s.advanced !== prev.advanced) {
@@ -391,6 +401,7 @@ async function boot() {
       repaint(map, registry, tok());
       map.getSource('topo-live')?.setTiles([topoTilesUrl(tok())]); // live layers are drawn in the theme's colours
       for (const [sid, lid] of [['contours-live-srtm', 10], ['contours-live-5m', 20], ['contours-live-1m', 30]]) map.getSource(sid)?.setTiles([contourTilesUrl(tok(), lid)]);
+      map.getSource('parcels-live')?.setTiles([cadastreTilesUrl(tok())]);
       applyAll(map);
       if (map.getTerrain?.()) updateSky(map, tok());
       designer.redraw();
@@ -417,6 +428,7 @@ async function boot() {
     detail = d;
     applyVisibility(map, 'contours');
     applyVisibility(map, 'hillshade');
+    applyVisibility(map, 'parcels');
     if ($('#terrain-3d').getAttribute('aria-pressed') === 'true') {
       map.setTerrain({ source: d && map.getSource('dem') ? 'dem' : 'dem-region', exaggeration: DISPLAY.terrainExaggeration });
     }

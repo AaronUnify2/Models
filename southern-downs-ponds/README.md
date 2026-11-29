@@ -267,6 +267,15 @@ edge included), 10 m from SRTM elsewhere, and 1 m from LiDAR when the 1 m
 setting is chosen and you zoom in. Up close in Cunningham the app's own LiDAR
 contours and hillshade show instead, so nothing doubles up.
 
+**Property boundaries across the region.** Outside the Cunningham box, from
+zoom 12, boundaries are drawn live by the QLD cadastre service: outlines
+only, with labels off, so no lot/plan numbers appear and none are stored in
+this repo. They aren't clickable there; Cunningham keeps its clickable
+boundaries for "Select this property".
+
+**Opening view.** The app opens in the Region view the first time, then in
+whichever view was used last (remembered in this browser).
+
 Switch on **Region-wide sites** (left panel) to load them. The map then zooms
 out to the whole council area, with a glow where sites cluster and dots from
 zoom 10.5. Coarse sites are drawn fainter and marked "≈".

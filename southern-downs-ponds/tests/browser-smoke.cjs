@@ -20,7 +20,7 @@ function check(cond, msg, failures) {
 
 async function openPage(browser, contextOpts, { fresh = false } = {}) {
   const ctx = await browser.newContext({ acceptDownloads: true, ...contextOpts });
-  if (!fresh) await ctx.addInitScript(() => { try { localStorage.setItem('sdp-toured', '1'); localStorage.removeItem('sdp-scenario-v1'); } catch (e) {} });
+  if (!fresh) await ctx.addInitScript(() => { try { localStorage.setItem('sdp-toured', '1'); localStorage.removeItem('sdp-scenario-v1'); if (!sessionStorage.getItem('sdp-test')) { localStorage.setItem('sdp-mode', 'farm'); sessionStorage.setItem('sdp-test', '1'); } } catch (e) {} });
   const page = await ctx.newPage();
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' && !IGNORE.test(m.text())) errors.push(m.text()); });
@@ -232,6 +232,21 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
 
   check(errors.length === 0, `no console errors${errors.length ? `: ${errors.join(' | ')}` : ''}`, failures);
   await ctx.close();
+
+  // a first visit opens in the Region view; switching to Farm is remembered next time
+  console.log('First visit');
+  const first = await openPage(browser, { viewport: { width: 1440, height: 900 } }, { fresh: true });
+  await first.page.waitForSelector('.rv-hero', { timeout: 60000 }).catch(() => {});
+  await first.page.waitForFunction(() => window.__map.querySourceFeatures('region-sites').length > 0, null, { timeout: 30000 }).catch(() => {});
+  check(await first.page.evaluate(() => document.body.classList.contains('mode-region') && window.__map.getZoom() < 10
+    && window.__map.getLayoutProperty('region-heat', 'visibility') === 'visible' && window.__map.querySourceFeatures('region-sites').length > 0),
+  'first visit opens in the Region view over the whole council area, sites showing', failures);
+  await first.page.click('.tour [data-close]').catch(() => {});
+  await first.page.click('.mode-switch [data-mode="farm"]'); await first.page.waitForTimeout(800);
+  await first.page.reload(); await first.page.waitForSelector('body.map-ready'); await first.page.waitForTimeout(1500);
+  check(await first.page.evaluate(() => !document.body.classList.contains('mode-region') && window.__map.getZoom() > 11), 'the Farm view is remembered after a reload', failures);
+  check(first.errors.length === 0, `no console errors on first visit${first.errors.length ? `: ${first.errors.join(' | ')}` : ''}`, failures);
+  await first.ctx.close();
 
   console.log('Phone');
   const phone = await openPage(browser, { ...devices['iPhone 13'] }, { fresh: true });
