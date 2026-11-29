@@ -93,10 +93,11 @@ def check_candidates_vs_watercourses() -> list[str]:
     return errs[:20] + ([f"... and {len(errs) - 20} more"] if len(errs) > 20 else [])
 
 
-REGION_FILES = ["lga.geojson", "region_stats.json", "sites.json", "dams.geojson"]
+REGION_FILES = ["lga.geojson", "region_stats.json", "sites.json", "dams.geojson", "watercourses_wim.geojson"]
 REGION_SITE_FIELDS = ["lon", "lat", "score", "expected_ML", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2",
                       "dist_road_m", "dist_watercourse_m", "slope_pct", "coarse", "climate"]
-REGION_MAX_KB = {"sites.json": 2048, "lga.geojson": 512}
+# watercourses: GitHub Pages gzips it (~1.1 MB sent)
+REGION_MAX_KB = {"sites.json": 2048, "lga.geojson": 512, "watercourses_wim.geojson": 6144}
 
 
 def check_region() -> list[str]:

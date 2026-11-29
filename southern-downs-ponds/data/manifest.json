@@ -221,6 +221,15 @@
       "notes": "Default site-finder settings; 4582 of 8039 sites have no LiDAR (30 m elevation) and are approximate.",
       "features": 8039
     },
+    "region/watercourses_wim.geojson": {
+      "title": "Mapped watercourses, whole council area",
+      "source": "QLD Watercourse Identification Map [Water Act 2000], layers 300 (watercourse) and 400 (drainage feature)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services/InlandWaters/WatercourseIdentificationMap/MapServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-29",
+      "notes": "Simplified to about 5 m for the regional map; the Cunningham area uses the detailed file.",
+      "features": 7276
+    },
     "roads.geojson": {
       "title": "Roads",
       "source": "QLD Roads and Tracks, layer 10",

@@ -250,6 +250,14 @@ only 6 of the 2 m top 10 do. So the coarser grid finds the same places but
 ranks them differently. Use the regional sites for counts and patterns, and
 the Cunningham view for choosing a spot.
 
+**Watercourses across the region.** Regulatory watercourses and drainage
+features (WIM) for the whole council area ship as
+`data/region/watercourses_wim.geojson` (simplified to about 5 m; about 1 MB
+sent) and draw like the Cunningham ones, with the no-go buffer.
+Topographic watercourses and reservoirs beyond Cunningham (124,000 lines,
+too many to ship) are drawn live by the QLD map service in the theme's water
+colour. Unassessed WIM lines stay Cunningham-only.
+
 Switch on **Region-wide sites** (left panel) to load them. The map then zooms
 out to the whole council area, with a glow where sites cluster and dots from
 zoom 10.5. Coarse sites are drawn fainter and marked "≈".

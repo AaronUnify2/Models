@@ -64,7 +64,7 @@ export function addRegistry(map, registry, tok) {
   const byId = Object.fromEntries(registry.map((e) => [e.id, e]));
   for (const id of DRAW_ORDER) {
     const entry = byId[id];
-    for (const [sid, src] of Object.entries(entry.sources())) {
+    for (const [sid, src] of Object.entries(entry.sources(tok))) {
       if (!map.getSource(sid)) map.addSource(sid, src);
     }
     for (const layer of entry.layers(tok)) map.addLayer(layer);
@@ -124,9 +124,19 @@ export function addHatch(map, color) {
 // ------------------------------------------------------------------ buffer
 
 let wimCache = null;
+// Region-wide regulatory watercourses (data/region/watercourses_wim.geojson),
+// added to the same 'wim' source so they draw exactly like the Cunningham ones.
+let wimRegion = [];
+export async function addRegionWim(map, fc, metres) {
+  if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
+  wimRegion = fc.features;
+  map.getSource('wim')?.setData({ type: 'FeatureCollection', features: [...wimCache.features, ...wimRegion] });
+  await updateBuffer(map, metres);
+}
+
 export async function updateBuffer(map, metres) {
   if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
-  const lines = wimCache.features.filter((f) => f.properties.kind === 'watercourse');
+  const lines = [...wimCache.features, ...wimRegion].filter((f) => f.properties.kind === 'watercourse');
   const coords = [];
   for (const f of lines) {
     if (f.geometry.type === 'LineString') coords.push(f.geometry.coordinates);

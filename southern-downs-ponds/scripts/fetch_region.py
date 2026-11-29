@@ -144,6 +144,31 @@ def region_vectors(geom):
                                          where="parcel_typ IN ('Road Type Parcel','Watercourse')", extra=simplify))
 
 
+def region_watercourses():
+    """Regulatory watercourses and drainage features (WIM) for the whole council
+    area, simplified to about 5 m, outside the Cunningham box (which has its own
+    detailed file), for the map. 'Unmapped' lines stay Cunningham-only (too many)."""
+    from shapely.geometry import box as sbox
+    aoi = json.loads((c.DATA_DIR / "aoi.json").read_text())["bbox"]
+    hole = sbox(*aoi)
+    feats = []
+    for f in json.loads((RAW_REGION / "watercourses_wim.geojson").read_text())["features"]:
+        kind = f["properties"].get("kind")
+        if kind not in ("watercourse", "drainage_feature"):
+            continue
+        g = shape(f["geometry"]).difference(hole).simplify(0.00005, preserve_topology=False)
+        if g.is_empty:
+            continue
+        feats.append({"type": "Feature", "properties": {"kind": kind}, "geometry": mapping(g)})
+    out = REGION_DIR / "watercourses_wim.geojson"
+    size = c.write_geojson(out, feats)
+    c.record_source("region/watercourses_wim.geojson", title="Mapped watercourses, whole council area",
+                    source="QLD Watercourse Identification Map [Water Act 2000], layers 300 (watercourse) and 400 (drainage feature)",
+                    url=WIM, count=len(feats),
+                    notes="Simplified to about 5 m for the regional map; the Cunningham area uses the detailed file.")
+    c.report("region/watercourses_wim.geojson", len(feats), size)
+
+
 def grazing_area(geom):
     """Hectares of QLUMP grazing classes inside the council area."""
     stats = json.loads((c.DATA_DIR / "stats.json").read_text())
@@ -199,12 +224,17 @@ def main() -> None:
     p = c.arg_parser(__doc__)
     p.add_argument("--skip-vectors", action="store_true", help="reuse data-raw/region vectors")
     p.add_argument("--skip-climate", action="store_true", help="reuse the town climate files")
+    p.add_argument("--water-only", action="store_true", help="only rebuild the region-wide watercourses from data-raw")
     args = p.parse_args()
+    if args.water_only:
+        region_watercourses()
+        return
     geom, props = fetch_lga()
     stats = {"council": props}
     stats.update(abs_figures())
     if not args.skip_vectors:
         region_vectors(geom)
+    region_watercourses()
     stats["grazing_qlump"] = grazing_area(geom)
     if args.skip_climate:
         stats["climate_points"] = json.loads((REGION_DIR / "region_stats.json").read_text())["climate_points"]

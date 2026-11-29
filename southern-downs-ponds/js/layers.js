@@ -40,6 +40,23 @@ function landuseColorExpr(t, classes, prop) {
     ...Object.entries(prefixes).flat(), fallback];
 }
 
+// Topographic watercourses and reservoirs beyond the Cunningham box: too many
+// lines to ship (124,000), so drawn live by the QLD map service in the theme's
+// water colour (the service allows this site to use its images).
+const TOPO_SERVICE = 'https://spatial-gis.information.qld.gov.au/arcgis/rest/services/InlandWaters/WaterCoursesAndBodies/MapServer';
+export function topoTilesUrl(t = {}) {
+  const n = parseInt(String(t.water || '#4fd1e8').replace('#', ''), 16);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const dyn = [
+    { id: 28, source: { type: 'mapLayer', mapLayerId: 28 }, drawingInfo: { showLabels: false, renderer: { type: 'simple',
+      symbol: { type: 'esriSFS', style: 'esriSFSSolid', color: [...rgb, 70], outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [...rgb, 150], width: 0.6 } } } } },
+    { id: 33, source: { type: 'mapLayer', mapLayerId: 33 }, drawingInfo: { showLabels: false, renderer: { type: 'simple',
+      symbol: { type: 'esriSLS', style: 'esriSLSSolid', color: [...rgb, 120], width: 0.8 } } } },
+  ];
+  return `${TOPO_SERVICE}/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&f=image`
+    + `&dynamicLayers=${encodeURIComponent(JSON.stringify(dyn))}`;
+}
+
 const KIND_LABEL = { watercourse: 'Mapped watercourse', drainage_feature: 'Drainage feature', unmapped: 'Unassessed drainage' };
 
 export function buildRegistry(ctx) {
@@ -207,12 +224,15 @@ export function buildRegistry(ctx) {
     // ------------------------------------------------------------------ water
     {
       id: 'topo-water', group: 'Water', label: 'Watercourses & water bodies', defaultOn: true, swatch: 'line', swatchToken: 'water', swatchAlpha: 0.5,
-      sub: () => 'Topographic, for context',
-      sources: () => ({
+      sub: () => 'Topographic, for context · whole region',
+      sources: (t = {}) => ({
+        'topo-live': { type: 'raster', tiles: [topoTilesUrl(t)], tileSize: 512, maxzoom: 17,
+          attribution: 'Watercourses © State of Queensland' },
         'topo-water': { type: 'geojson', data: `${DATA}watercourses_topo.geojson` },
         waterbodies: { type: 'geojson', data: `${DATA}waterbodies.geojson` },
       }),
       layers: (t) => [
+        { id: 'topo-live', type: 'raster', source: 'topo-live', paint: { 'raster-opacity': 0.9, 'raster-fade-duration': 150 } },
         { id: 'waterbodies-fill', type: 'fill', source: 'waterbodies', filter: ['==', ['geometry-type'], 'Polygon'],
           paint: { 'fill-color': t.water, 'fill-opacity': 0.22 } },
         { id: 'waterbodies-line', type: 'line', source: 'waterbodies', filter: ['==', ['geometry-type'], 'Polygon'],
@@ -244,7 +264,9 @@ export function buildRegistry(ctx) {
       sources: () => ({}),
       layers: (t) => [{
         id: 'wim-drainage', type: 'line', source: 'wim', filter: ['==', ['get', 'kind'], 'drainage_feature'], layout: lineCap,
-        paint: { 'line-color': t.warn, 'line-opacity': 0.85, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 17, 2.4] },
+        // faint when zoomed out over the whole region (thousands of lines), full strength close up
+        paint: { 'line-color': t.warn, 'line-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.18, 11, 0.45, 12.5, 0.85],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.5, 12, 1, 17, 2.4] },
       }],
       interactive: ['wim-drainage'],
     },

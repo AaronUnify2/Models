@@ -11,11 +11,11 @@ import { createTimeline } from './timeline.js';
 import { createExtras } from './extras.js';
 import { assumptionValues, clampAssumption, createStore } from './state.js';
 import { readTokens } from './tokens.js';
-import { buildRegistry } from './layers.js';
+import { buildRegistry, topoTilesUrl } from './layers.js';
 import { boundsOf, regionSitesGeoJSON, regionSummaryText } from './regionsites.js';
 import { createRegionView } from './regionview.js';
 import {
-  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, REGION_SWITCH_ZOOM,
+  addHatch, addRegistry, addTerrainSource, contourLayerFilter, createMap, framePadding, repaint, setContourMode, REGION_SWITCH_ZOOM, addRegionWim,
   enableDrag, setEntryOpacity, setEntryVisible, setSelectedParcel, setSites, setTerrain3D,
   startPulse, updateBuffer, updateSky, wireInteraction,
 } from './map.js';
@@ -108,6 +108,10 @@ async function boot() {
       createExtras({ map, store, farm, climate, timeline, expandPanel, collapsePanel, toast, aoi });
       if (farm.restore()) toast('Restored your last design (saved in this browser).');
       await updateBuffer(m, store.get().values.watercourse_buffer_m);
+      // region-wide regulatory watercourses, loaded once the map is up (≈1 MB sent)
+      getJSON('data/region/watercourses_wim.geojson')
+        .then((fc) => addRegionWim(m, fc, store.get().values.watercourse_buffer_m))
+        .catch(() => { /* Stage 5 data missing: Cunningham only */ });
       document.body.classList.add('map-ready');
     },
   });
@@ -372,6 +376,7 @@ async function boot() {
     }
     if (s.theme !== prev.theme && ready) {
       repaint(map, registry, tok());
+      map.getSource('topo-live')?.setTiles([topoTilesUrl(tok())]); // the live layer is drawn in the theme's water colour
       applyAll(map);
       if (map.getTerrain?.()) updateSky(map, tok());
       designer.redraw();
@@ -424,7 +429,7 @@ export function toast(text, action = null) {
 let bufferTimer = null;
 function scheduleBuffer(map, metres) {
   clearTimeout(bufferTimer);
-  bufferTimer = setTimeout(() => updateBuffer(map, metres), 60);
+  bufferTimer = setTimeout(() => updateBuffer(map, metres), 250); // region-wide buffering takes ~1 s: wait for the slider to settle
 }
 
 // ------------------------------------------------------------------ collapsible panels
