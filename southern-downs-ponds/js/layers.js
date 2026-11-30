@@ -546,6 +546,7 @@ export function describe(layerId, props, ctx) {
           rows: [['Score (default weights)', Math.round(p.score ?? 0)], ['Runoff in a median year', `${ml} ML`],
             ['To road or rail', `${dash(p.dist_road_m)} m`], ['Climate from', dash(p.town)],
             ['Elevation', p.coarse === 1 ? '30 m (no LiDAR)' : '1 m LiDAR, analysed at 5 m']],
+          action: p.lon != null ? { id: 'place-pond', label: 'Place pond here', value: `${p.lon},${p.lat}` } : null,
           note: 'From the region-wide site-finder on a 5 m grid with default settings. Coarser than the Cunningham view, so check on the ground.' },
       };
     }

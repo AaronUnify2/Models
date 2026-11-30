@@ -19,6 +19,8 @@ export function regionSitesGeoJSON(data, pick = null) {
         dist_road_m: r[ix.dist_road_m],
         coarse: r[ix.coarse],
         town: towns[r[ix.climate]] ?? null,
+        lon: r[ix.lon],
+        lat: r[ix.lat],
       },
       geometry: { type: 'Point', coordinates: [r[ix.lon], r[ix.lat]] },
     })),

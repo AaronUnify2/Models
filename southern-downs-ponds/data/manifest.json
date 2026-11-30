@@ -195,6 +195,15 @@
       "notes": "Gauge records are old or short (see basis per dam); a guide to the order of magnitude.",
       "features": 3
     },
+    "region/flowgrid.json": {
+      "title": "Flow directions, whole council area (10 m tiles)",
+      "source": "QLD DEM resampled to 10 m, pysheds D8, in 5 km tiles with 500 m margins",
+      "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-30",
+      "notes": "342 tiles in data/region/flowgrid/, 10.9 MB; loaded only around ponds outside Cunningham.",
+      "features": 342
+    },
     "region/lga.geojson": {
       "title": "Southern Downs Regional Council boundary",
       "source": "QLD Administrative Boundaries Framework, layer 11 (Local Government area)",
@@ -204,6 +213,15 @@
       "notes": "Simplified to about 50 m for display.",
       "features": 1
     },
+    "region/rail.geojson": {
+      "title": "Rail, whole council area",
+      "source": "QLD Roads and Tracks (10), Other Transport (155) and Land Parcel Property Framework (4)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-30",
+      "notes": "For the road-reserve check on ponds outside Cunningham. No parcel identifiers.",
+      "features": 103
+    },
     "region/region_stats.json": {
       "title": "Regional herd, grazing land and hay",
       "source": "ABS Agricultural Commodities (2020-21 and 2015-16, LGA level); QLUMP land use",
@@ -211,6 +229,24 @@
       "licence": "CC BY 4.0, © Commonwealth of Australia (ABS); QLUMP © State of Queensland",
       "fetched": "2026-11-28",
       "notes": "Cattle numbers for Southern Downs (R); 2015-16 gives the upper end of the herd range."
+    },
+    "region/road_parcels.geojson": {
+      "title": "Road parcels, whole council area",
+      "source": "QLD Roads and Tracks (10), Other Transport (155) and Land Parcel Property Framework (4)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-30",
+      "notes": "For the road-reserve check on ponds outside Cunningham. No parcel identifiers.",
+      "features": 8547
+    },
+    "region/roads.geojson": {
+      "title": "Roads, whole council area",
+      "source": "QLD Roads and Tracks (10), Other Transport (155) and Land Parcel Property Framework (4)",
+      "url": "https://spatial-gis.information.qld.gov.au/arcgis/rest/services",
+      "licence": "CC BY 4.0, © State of Queensland",
+      "fetched": "2026-11-30",
+      "notes": "For the road-reserve check on ponds outside Cunningham. No parcel identifiers.",
+      "features": 8330
     },
     "region/sites.json": {
       "title": "Region-wide pond sites (5 m site-finder)",

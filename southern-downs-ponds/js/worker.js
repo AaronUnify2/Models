@@ -12,16 +12,35 @@ import { optimise } from './optimiser.js';
 import { buildRegion, damOfSites, pondsNeeded, regionResult, spells, waterCheck, whatItTakes } from './region.js';
 import { dateOf } from './sim/climate.js';
 
-let climate = null;
+let climate = null; // Cunningham: the base climate (timeline dates, calibration)
+const climates = new Map(); // other climate points (town key → prepared climate), trimmed to the base length
+
+// Same start date and length as the base climate, so ponds and the timeline line up.
+function trimTo(c, n) {
+  if (c.n <= n) return c;
+  const out = { ...c, n };
+  for (const [k, v] of Object.entries(c)) if (ArrayBuffer.isView(v) && v.length > n) out[k] = v.subarray(0, n);
+  return out;
+}
+const climateFor = (p) => (p && p.climate && climates.get(p.climate)) || climate;
 let region = null; // the regional model: built once per set of assumptions, reused as the pond count changes
 
 self.onmessage = (e) => {
   const msg = e.data;
   try {
     if (msg.type === 'climate') { climate = prepareClimate(msg.silo); self.postMessage({ type: 'ready' }); return; }
+    if (msg.type === 'climates') {
+      for (const [key, silo] of Object.entries(msg.silos)) {
+        const c = prepareClimate(silo);
+        if (c.start !== climate.start) throw new Error(`climate ${key} starts ${c.start}, not ${climate.start}`);
+        climates.set(key, trimTo(c, climate.n));
+      }
+      self.postMessage({ type: 'climates-ready', seq: msg.seq });
+      return;
+    }
     if (msg.type === 'farm') {
       const an = { info: new Map(msg.info), order: msg.order, cycles: msg.cycles };
-      const results = runFarm(climate, msg.ponds, msg.globals, msg.system, an, msg.extra || {});
+      const results = runFarm(climateFor, msg.ponds, msg.globals, msg.system, an, msg.extra || {});
       const out = [];
       const transfer = [];
       const cal = calibrationReport(msg.globals, climate);
@@ -29,15 +48,15 @@ self.onmessage = (e) => {
         // sensitivity for each pond: if it leaked like the owner's gully ponds
         const p = msg.ponds.find((x) => x.id === r.id);
         const leakyV = { ...r.v, seepage_mm_day: cal.drawdown.gullySeepage };
-        const leaky = summarise(simulate(climate, leakyV, r.s, { mix: r.mix }, {}), leakyV, (dr, doy) => valuePerHaDay(leakyV, r.s.value_basis, dr, doy));
-        const heat = heatMapYears(climate, r.run, r.v, p);
+        const leaky = summarise(simulate(climateFor(p), leakyV, r.s, { mix: r.mix }, {}), leakyV, (dr, doy) => valuePerHaDay(leakyV, r.s.value_basis, dr, doy));
+        const heat = heatMapYears(climateFor(p), r.run, r.v, p);
         const run = { ...r.run };
         delete run.climate;
         const g = run.geometry; // functions can't cross to the page: send the figures
         run.geometry = { capacity: g.capacity, L: g.L, W: g.W, depth: g.depth, warnings: g.warnings };
         for (const k of Object.keys(run)) if (ArrayBuffer.isView(run[k])) transfer.push(run[k].buffer);
         transfer.push(heat.som.buffer);
-        out.push({ ...r, run, leaky, heat });
+        out.push({ ...r, run, leaky, heat, climate: p.climate || 'cunningham' });
       }
       self.postMessage({ type: 'farm', seq: msg.seq, results: out, calibration: cal }, transfer);
       return;
@@ -80,7 +99,7 @@ self.onmessage = (e) => {
       return;
     }
     if (msg.type === 'optimise') {
-      const res = optimise(climate, msg, (progress) => self.postMessage({ type: 'progress', seq: msg.seq, progress }));
+      const res = optimise(climateFor({ climate: msg.climateKey }), msg, (progress) => self.postMessage({ type: 'progress', seq: msg.seq, progress }));
       self.postMessage({ type: 'optimise', seq: msg.seq, result: res });
     }
   } catch (err) {

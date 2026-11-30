@@ -231,7 +231,7 @@ async function boot() {
   let placeHandler = null;
   function setPlaceMode(on) {
     placeHandler = on ? (lngLat) => { setPlaceMode(false); placePond(lngLat.lng, lngLat.lat); } : null;
-    if (on) toast('Click the map to place a pond. Esc to cancel.');
+    if (on) { toast('Click the map to place a pond. Esc to cancel.'); farm.prefetchRegion(); }
     $('#place-pond').setAttribute('aria-pressed', String(on));
     document.body.classList.toggle('place-mode', on);
   }
@@ -240,6 +240,11 @@ async function boot() {
   function onAction(action, value) {
     if (action === 'select-parcel') store.set({ selectedParcel: Number(value) });
     if (action === 'clear-parcel') store.set({ selectedParcel: null });
+    if (action === 'place-pond') {
+      const [lng, lat] = String(value).split(',').map(Number);
+      if (store.get().mode === 'region') store.set({ mode: 'farm' }); // ponds are designed in the Farm view
+      placePond(lng, lat);
+    }
     renderInspector(inspector, [], null);
   }
 
@@ -336,6 +341,7 @@ async function boot() {
       if (!store.get().visible.region) store.set((s) => ({ visible: { ...s.visible, region: true } }));
       else showRegion();
       getDams().then((d) => map.getSource('region-dams')?.setData(d)).catch(() => {});
+      farm.prefetchRegion();
       regionView.show();
       setChosen(regionView.count());
     } else {

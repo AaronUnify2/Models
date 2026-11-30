@@ -45,10 +45,33 @@ export function footprintRing(pond, geometry) {
 
 /**
  * Catchments and connections for every pond, using the flow grid.
- * Returns per pond: { cells, footprint, mix, area_m2, upstream: [ids], overflow: [cells] }
+ * Returns per pond: { cells, footprint, mix, area_m2, upstream: [ids], overflow: [cells], grid }
  * and an order (upstream first) plus any cycles (overlapping footprints).
+ *
+ * `grid` is one flow grid, or a function giving each pond's grid (the 2 m
+ * Cunningham grid, or a window of regional 10 m tiles). Ponds on different
+ * grids are analysed separately: they are too far apart to be connected.
  */
 export function analyseFarm(ponds, globals, grid) {
+  if (typeof grid !== 'function') return analyseGroup(ponds, globals, grid);
+  const groups = new Map();
+  for (const p of ponds) {
+    const g = grid(p);
+    if (!g) continue;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(p);
+  }
+  const info = new Map(), order = [], cycles = [];
+  for (const [g, ps] of groups) {
+    const a = analyseGroup(ps, globals, g);
+    for (const [id, x] of a.info) info.set(id, x);
+    order.push(...a.order.filter((id) => !a.cycles.includes(id)));
+    cycles.push(...a.cycles);
+  }
+  return { info, order: [...order, ...cycles], cycles };
+}
+
+function analyseGroup(ponds, globals, grid) {
   const info = new Map();
   const owner = new Map(); // footprint cell → pond id
   for (const p of ponds) {
@@ -57,7 +80,7 @@ export function analyseFarm(ponds, globals, grid) {
     const cells = grid.cellsInRing(ring);
     if (!cells.length) { const c = grid.cellOf(p.lng, p.lat); if (c >= 0) cells.push(c); }
     for (const c of cells) owner.set(c, p.id);
-    info.set(p.id, { footprint: cells, ring });
+    info.set(p.id, { footprint: cells, ring, grid });
   }
   for (const p of ponds) {
     const me = info.get(p.id);
@@ -136,10 +159,13 @@ export function verdict(s) {
  * Simulate every pond (upstream first, spill passed downstream) and score
  * them. `extra` = { [pondId]: [warnings] } from geometry checks done elsewhere.
  */
-export function runFarm(climate, ponds, globals, system, an, extra = {}, opts = {}) {
+// climate: one prepared climate, or a function giving each pond's climate
+// (the nearest climate point). All climates must share start date and length.
+export function runFarm(climateIn, ponds, globals, system, an, extra = {}, opts = {}) {
   const results = new Map();
   for (const id of an.order) {
     const p = ponds.find((x) => x.id === id);
+    const climate = typeof climateIn === 'function' ? climateIn(p) : climateIn;
     const v = pondValues(globals, p);
     const s = pondSettings(system, p);
     const me = an.info.get(id);

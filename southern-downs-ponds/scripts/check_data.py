@@ -93,11 +93,17 @@ def check_candidates_vs_watercourses() -> list[str]:
     return errs[:20] + ([f"... and {len(errs) - 20} more"] if len(errs) > 20 else [])
 
 
-REGION_FILES = ["lga.geojson", "region_stats.json", "sites.json", "dams.geojson", "watercourses_wim.geojson"]
+REGION_FILES = ["lga.geojson", "region_stats.json", "sites.json", "dams.geojson", "watercourses_wim.geojson",
+                "flowgrid.json", "roads.geojson", "rail.geojson", "road_parcels.geojson"]
 REGION_SITE_FIELDS = ["lon", "lat", "score", "expected_ML", "catchment_m2", "sealed_m2", "gravel_m2", "rail_m2",
                       "dist_road_m", "dist_watercourse_m", "slope_pct", "coarse", "climate"]
 # watercourses: GitHub Pages gzips it (~1.1 MB sent)
-REGION_MAX_KB = {"sites.json": 2048, "lga.geojson": 512, "watercourses_wim.geojson": 6144}
+REGION_MAX_KB = {"sites.json": 2048, "lga.geojson": 512, "watercourses_wim.geojson": 6144,
+                 "roads.geojson": 3072, "road_parcels.geojson": 3072}
+# region vector files: only these properties may appear (no parcel identifiers)
+REGION_ALLOWED = {"roads.geojson": {"class", "surface_type"}, "rail.geojson": {"operational_status"},
+                  "road_parcels.geojson": {"parcel_typ"}, "watercourses_wim.geojson": {"kind"}}
+REGION_FLOWGRID_MAX_MB = 25
 
 
 def check_region() -> list[str]:
@@ -127,6 +133,22 @@ def check_region() -> list[str]:
             errors.append(f"region/{path.name}: lot/plan-shaped values found ({len(hits)})")
         if "@" in text:
             errors.append(f"region/{path.name}: contains '@' (possible email)")
+    for name, allowed in REGION_ALLOWED.items():
+        path = folder / name
+        if path.exists():
+            extra = set().union(*(set(f["properties"]) for f in json.loads(path.read_text())["features"])) - allowed
+            if extra:
+                errors.append(f"region/{name}: properties not on the allowed list: {sorted(extra)}")
+    fg = folder / "flowgrid"
+    if fg.exists():
+        mb = sum(t.stat().st_size for t in fg.glob("*.png")) / 1e6
+        index = json.loads((folder / "flowgrid.json").read_text()) if (folder / "flowgrid.json").exists() else {"tiles": {}}
+        missing = [n for n in index["tiles"] if not (fg / f"{n}.png").exists()]
+        if mb > REGION_FLOWGRID_MAX_MB:
+            errors.append(f"region/flowgrid: {mb:.1f} MB is over the {REGION_FLOWGRID_MAX_MB} MB limit")
+        if missing:
+            errors.append(f"region/flowgrid: {len(missing)} tiles in the index are missing")
+        print(f"  ok region/flowgrid/            {len(index['tiles']):>5} tiles    {mb * 1024:>8.0f} KB")
     sites_path, lga_path = folder / "sites.json", folder / "lga.geojson"
     if sites_path.exists() and lga_path.exists():
         data = json.loads(sites_path.read_text())

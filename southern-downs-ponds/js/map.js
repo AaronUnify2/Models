@@ -8,8 +8,8 @@ import { DRAW_ORDER, TERRARIUM, describe } from './layers.js';
 import { distanceToLines } from './geo.js';
 
 // Topmost first: what a click or hover picks when features overlap.
-const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
-  'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'coarse-fill', 'landuse-fill'];
+const PICK_PRIORITY = ['sites-badge-bg', 'sites-circle', 'region-sites-circle', 'drain-points', 'wim-line', 'wim-drainage', 'wim-unmapped', 'farm-dams', 'topo-water', 'rail', 'roads', 'roads-unsealed',
+  'waterbodies-fill', 'wim-buffer-fill', 'parcels-fill', 'region-dams-fill', 'coarse-fill', 'landuse-fill'];
 
 export function createMap({ container, aoi, regionBbox = null, startBbox = null, onReady }) {
   const [minX, minY, maxX, maxY] = startBbox || aoi.bbox;
@@ -386,7 +386,8 @@ export function enableDrag(map, layerId, { onStart, onDrag, onDrop }) {
 // Distance (m) from a point to the nearest mapped (WIM) watercourse line.
 export async function distanceToWatercourse(pt) {
   if (!wimCache) wimCache = await (await fetch('data/watercourses_wim.geojson')).json();
-  return distanceToLines(pt, wimCache.features.filter((f) => f.properties.kind === 'watercourse'));
+  // Cunningham's detailed lines plus the region-wide ones (once loaded)
+  return distanceToLines(pt, [...wimCache.features, ...wimRegion].filter((f) => f.properties.kind === 'watercourse'));
 }
 
 // Status badges on each pond for the current day (SPEC §5).

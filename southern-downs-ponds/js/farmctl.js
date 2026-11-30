@@ -4,7 +4,7 @@
 
 import { ASSUMPTIONS, SYSTEM_SETTINGS, awcForOrder } from './config/defaults.js';
 import { analyseFarm, farmTotals, footprintRing, pondGeometryFor, pondValues, PER_POND_KEYS, PER_POND_SETTINGS } from './farm.js';
-import { loadFlowGrid } from './flow.js';
+import { loadFlowGrid, loadRegionWindow, windowFor } from './flow.js';
 import { distanceToRoadReserve, pointInRing } from './geo.js';
 import {
   circleRing, distanceToWatercourse, offsetLngLat, removeCanvasLayer, scaleRing, setCanvasLayer, setPondWater, setPondsOnMap, updateBadges,
@@ -29,6 +29,86 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
   const gridReady = loadFlowGrid('data/flowgrid.png', terrain.flowgrid).then((g) => { grid = g; });
   let optimiseCb = null;
 
+  // ---------------------------------------------------------------- ponds outside Cunningham
+  // Catchments come from the regional 10 m flow tiles, climate from the nearest
+  // town, and the reserve check from the region's roads, rail and road parcels.
+  const getJSON = async (u) => { const r = await fetch(u); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r.json(); };
+  const lazy = (fn) => { let p = null; return () => (p ||= fn().catch((e) => { p = null; throw e; })); };
+  const regionIndex = lazy(() => getJSON('data/region/flowgrid.json'));
+  const regionStats = lazy(() => getJSON('data/region/region_stats.json'));
+  let regionReserveData = null; // kept once loaded, for the (synchronous) paddock placement
+  const regionReserve = lazy(async () => {
+    const [roads, rail, parcels] = await Promise.all(['roads', 'rail', 'road_parcels'].map((n) => getJSON(`data/region/${n}.geojson`)));
+    regionReserveData = { roads, rail, parcels };
+    return regionReserveData;
+  });
+  // start loading what a pond outside Cunningham needs (placing a pond, opening the Region view)
+  function prefetchRegion() { regionReserve().catch(() => {}); regionIndex().catch(() => {}); }
+  const regionClimates = lazy(async () => {
+    const st = await regionStats();
+    const entries = Object.entries(st.climate_points).filter(([k]) => k !== 'cunningham');
+    const silos = Object.fromEntries(await Promise.all(entries.map(async ([k, c]) => [k, await getJSON(`data/region/${c.file}`)])));
+    const my = `climates-${Date.now()}`;
+    await new Promise((res, rej) => {
+      const on = (e) => {
+        if (e.data.type === 'climates-ready' && e.data.seq === my) { worker.removeEventListener('message', on); res(); }
+        if (e.data.type === 'error' && e.data.seq === my) { worker.removeEventListener('message', on); rej(new Error(e.data.message)); }
+      };
+      worker.addEventListener('message', on);
+      worker.postMessage({ type: 'climates', seq: my, silos });
+    });
+    return st.climate_points;
+  });
+  // in Cunningham: on the 2 m grid, at least 100 m in from its edge
+  function inCunningham(p) {
+    const c = grid?.cellOf(p.lng, p.lat) ?? -1;
+    if (c < 0) return false;
+    const m = Math.ceil(100 / grid.meta.res_m), r = Math.floor(c / grid.W), col = c % grid.W;
+    return r >= m && col >= m && r < grid.H - m && col < grid.W - m;
+  }
+  // the nearest climate point (null = Cunningham's, the base climate)
+  function climateKey(p, points) {
+    if (inCunningham(p) || !points) return null;
+    let best = null, bestD = Infinity;
+    for (const [k, c] of Object.entries(points)) {
+      const d = Math.hypot((p.lng - c.lon) * 98.2, (p.lat - c.lat) * 110.9);
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    return best === 'cunningham' ? null : best;
+  }
+  // one grid per group of nearby ponds outside Cunningham: the tiles around them
+  const windows = new Map(); // key → grid
+  let gridOf = new Map();    // pond id → grid
+  async function prepareGrids(ps) {
+    gridOf = new Map();
+    const outside = ps.filter((p) => !inCunningham(p));
+    for (const p of ps) if (!outside.includes(p)) gridOf.set(p.id, grid);
+    if (!outside.length) return;
+    const index = await regionIndex();
+    // merge ponds whose tile windows overlap, so ponds that could be connected share a grid
+    let groups = outside.map((p) => ({ ponds: [p], win: windowFor(index, [[p.lng, p.lat]]) }));
+    const overlap = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+    for (let merged = true; merged;) {
+      merged = false;
+      for (let i = 0; i < groups.length && !merged; i++) {
+        for (let j = i + 1; j < groups.length && !merged; j++) {
+          if (overlap(groups[i].win, groups[j].win)) {
+            const ps2 = [...groups[i].ponds, ...groups[j].ponds];
+            groups = [...groups.filter((_, k) => k !== i && k !== j), { ponds: ps2, win: windowFor(index, ps2.map((q) => [q.lng, q.lat])) }];
+            merged = true;
+          }
+        }
+      }
+    }
+    for (const g of groups) {
+      const key = g.win.join(',');
+      if (!windows.has(key)) windows.set(key, await loadRegionWindow(index, g.win));
+      for (const p of g.ponds) gridOf.set(p.id, windows.get(key));
+    }
+  }
+  const gridFor = (p) => gridOf.get(p.id) || (p.id === 'cand' ? null : grid);
+  async function reserveFor(p) { return inCunningham(p) ? reserveData : regionReserve(); }
+
   const ponds = () => store.get().ponds;
   const selected = () => ponds().find((p) => p.id === store.get().selectedPond) || null;
   const globals = () => store.get().values;
@@ -51,7 +131,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     for (let k = 0; k < 8; k++) {
       const t = (k * Math.PI) / 4;
       const c = offsetLngLat([pond.lng, pond.lat], reach * Math.cos(t), reach * Math.sin(t));
-      const d = distanceToRoadReserve(c, reserveData, v) - r;
+      const d = distanceToRoadReserve(c, inCunningham(pond) ? reserveData : (regionReserveData || reserveData), v) - r;
       const clash = ponds().some((o) => o.id !== pond.id && Math.hypot((o.lng - c[0]) * 1e5, (o.lat - c[1]) * 1e5) < 6);
       if (!clash && d > bestD + 0.5) { bestD = d; best = c; }
     }
@@ -69,7 +149,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
       : dw - radius < v.watercourse_buffer_m
         ? { key: 'watercourse', ok: false, severity: 'warn', text: `Inside the ${v.watercourse_buffer_m} m watercourse buffer (unconfirmed)` }
         : { key: 'watercourse', ok: true, severity: 'danger', text: `Clear of mapped watercourses and the ${v.watercourse_buffer_m} m buffer` });
-    const dr = distanceToRoadReserve([pond.lng, pond.lat], reserveData, v);
+    const dr = distanceToRoadReserve([pond.lng, pond.lat], await reserveFor(pond), v);
     out.push(dr - radius < v.sf_road_setback_m
       ? { key: 'reserve', ok: false, severity: 'warn', text: `Footprint reaches within ${Math.max(0, Math.round(dr - radius))} m of the road reserve (setback ${v.sf_road_setback_m} m, unconfirmed)` }
       : { key: 'reserve', ok: true, severity: 'warn', text: 'On private land, clear of the road reserve' });
@@ -113,7 +193,9 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
       onChange?.({ results, totals: null });
       return;
     }
-    analysis = analyseFarm(ps, globals(), grid);
+    await prepareGrids(ps);
+    const points = ps.some((p) => !inCunningham(p)) ? await regionClimates() : null;
+    analysis = analyseFarm(ps, globals(), gridFor);
     const extra = {};
     for (const p of ps) extra[p.id] = await geometryWarnings(p);
     drawShapes();
@@ -121,7 +203,8 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     const info = [...analysis.info].map(([id, x]) => [id, { mix: x.mix, area_m2: x.area_m2, upstream: x.upstream, overflowInto: x.overflowInto, paddockInto: x.paddockInto }]);
     const my = ++seq;
     worker.onmessage = (e) => handle(e.data, my);
-    worker.postMessage({ type: 'farm', seq: my, ponds: ps, globals: globals(), system: system(), info, order: analysis.order, cycles: analysis.cycles, extra });
+    const sent = ps.map((p) => ({ ...p, climate: climateKey(p, points) }));
+    worker.postMessage({ type: 'farm', seq: my, ponds: sent, globals: globals(), system: system(), info, order: analysis.order, cycles: analysis.cycles, extra });
   }
 
   function handle(msg, my) {
@@ -159,7 +242,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
         if (waterRing && split != null) waterRing = clipEast(waterRing, split);
       }
       const info = analysis?.info.get(p.id);
-      const overflow = info?.overflow?.filter((_, k) => k % 3 === 0).map((c) => grid.lngLatOf(c));
+      const overflow = info?.overflow?.filter((_, k) => k % 3 === 0).map((c) => info.grid.lngLatOf(c));
       return { id: p.id, selected: p.id === selId, ring, waterRing, irrRing: p.irr ? circleRing(p.irr, r) : null,
         pipe: p.irr ? [[p.lng, p.lat], p.irr] : null, overflow, connected: !!(info && (info.overflowInto.length || info.upstream.length)) };
     });
@@ -171,6 +254,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
   function drawCatchment() {
     const sel = selected();
     const info = sel && analysis?.info.get(sel.id);
+    const grid = info?.grid; // the pond's own grid: Cunningham 2 m, or regional 10 m tiles
     if (!info || !info.cells?.length || !grid) { removeCanvasLayer(map, 'catchment'); return; }
     let c0 = Infinity, c1 = -1, r0 = Infinity, r1 = -1;
     for (const cell of info.cells) {
@@ -353,7 +437,8 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     if (mode === 'cheapest') extraSites = candidateSites(p);
     const my = ++seq;
     worker.onmessage = (e) => handle(e.data, my);
-    worker.postMessage({ type: 'optimise', seq: my, mode, area, pond: p, mix, globals: globals(), system: system(), extraSites });
+    const points = inCunningham(p) ? null : await regionClimates();
+    worker.postMessage({ type: 'optimise', seq: my, mode, area, pond: p, mix, globals: globals(), system: system(), extraSites, climateKey: climateKey(p, points) });
   }
   // nearby candidate sites not in series with any pond (best first)
   let candidateList = () => [];
@@ -365,7 +450,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     const out = [];
     for (const x of near) {
       const trial = [...ponds(), { id: 'cand', lng: x.coord[0], lat: x.coord[1], params: {}, irr: null }];
-      const an = analyseFarm(trial, v, grid);
+      const an = analyseFarm(trial, v, (q) => gridFor(q.id === 'cand' ? p : q));
       const me = an.info.get('cand');
       if (me.upstream.length || me.overflowInto.length || ponds().some((o) => an.info.get(o.id).upstream.includes('cand'))) continue;
       out.push({ id: `site-${x.id}`, lng: x.coord[0], lat: x.coord[1], mix: me.mix, label: `site #${x.rank}` });
@@ -375,7 +460,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
   }
 
   return {
-    addPond, updatePond, removePond, schedule, recompute, setDay, getDay: () => day, dragPond, dragPaddock,
+    addPond, updatePond, removePond, schedule, recompute, prefetchRegion, setDay, getDay: () => day, dragPond, dragPaddock,
     scenario, applyScenario, autosave, restore, optimise, setCandidates, results: () => results, analysis: () => analysis,
     setCompare(on) { compare = on; setDay(day ?? 0); }, drawCatchment, redrawHeat: paintHeat,
     setSplit(lng) { split = lng; if (results.size) { setPondWater(map, shapeItems(true)); paintHeat(); } },

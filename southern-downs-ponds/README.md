@@ -51,6 +51,7 @@ python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt
 .venv/bin/python scripts/fetch_region.py         # Stage 5: council area, herd, grazing land, town climates, vectors
 .venv/bin/python scripts/find_sites_region.py    # Stage 5: site-finder over the whole council area (~20 min)
 .venv/bin/python scripts/fetch_dams.py           # Stage 5: dam catchments and gauge inflows (~20 min)
+.venv/bin/python scripts/make_region_flowgrid.py # ponds anywhere: 10 m flow tiles, region roads/rail/reserves (~10 min)
 .venv/bin/python scripts/check_data.py
 ```
 
@@ -272,6 +273,23 @@ zoom 12, boundaries are drawn live by the QLD cadastre service: outlines
 only, with labels off, so no lot/plan numbers appear and none are stored in
 this repo. They aren't clickable there; Cunningham keeps its clickable
 boundaries for "Select this property".
+
+**Ponds anywhere in the region.** Place a pond anywhere, or use "Place
+pond here" on a region-wide site, and it gets the full designer:
+- **Catchment:** traced on 10 m flow-direction tiles for the whole council
+  area (`data/region/flowgrid/`, 342 tiles of 5 km, 11 MB in all). Only the
+  tiles around the pond load, about 0.4 MB. Ponds whose tiles overlap share
+  one grid, so the series and spill checks still work.
+- **Climate:** from the nearest town (Warwick, Stanthorpe, Killarney, Allora
+  or Cunningham), shown in the Water section.
+- **Road-reserve check:** against the region's road parcels, roads and rail
+  (`data/region/road_parcels.geojson`, `roads.geojson`, `rail.geojson`; no
+  parcel identifiers).
+- **Watercourse buffer:** against the region-wide watercourses.
+- **Soil:** typical outside Cunningham, where soil mapping isn't loaded.
+
+Ponds inside the Cunningham box keep the 2 m grid and exact data. The
+timeline's rain line is still Cunningham's.
 
 **Opening view.** The app opens in the Region view the first time, then in
 whichever view was used last (remembered in this browser).

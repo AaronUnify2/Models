@@ -103,6 +103,7 @@ export function createDesigner(root, h) {
         ${partRow('water', 'Water', r.score.parts.water, w.water, `
           <dl><dt>Survives drought</dt><dd class="num">${Math.round(sum.reliabilityPct)}% of years${sum.failedYears.length ? ` <small>(fails ${sum.failedYears.slice(0, 6).join(', ')}${sum.failedYears.length > 6 ? '…' : ''})</small>` : ''}</dd>
           <dt>Catchment</dt><dd class="num">${f1(r.area_m2 / 1e4)} ha <small>(road ${f1((r.mix.sealed + r.mix.gravel) / 1e4)} ha, rail ${f1(r.mix.rail / 1e4)} ha)</small></dd>
+          <dt>Climate</dt><dd>${esc((r.climate || 'cunningham').replace(/^./, (ch) => ch.toUpperCase()))} <small>(SILO, nearest town)</small></dd>
           <dt>Captured</dt><dd class="num">${f1(sum.capturedMLPerYr)} ML / yr</dd>
           <dt>Lost</dt><dd class="num">${f1(sum.evapMLPerYr)} ML evaporation, ${f1(sum.seepMLPerYr)} seepage</dd>
           <dt>Ran dry</dt><dd class="num">${Math.round(sum.systemDryPerYr)} days / yr</dd></dl>

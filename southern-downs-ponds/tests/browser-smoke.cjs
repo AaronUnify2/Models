@@ -187,6 +187,27 @@ async function openPage(browser, contextOpts, { fresh = false } = {}) {
   await page.click('.mode-switch [data-mode="farm"]'); await page.waitForTimeout(1500);
   check(await page.evaluate(() => window.__map.getZoom() > 11) && await page.isVisible('#timeline'), 'Farm view returns to Cunningham with the timeline', failures);
 
+  // a pond anywhere in the region: placed from a region-wide site near Killarney
+  await page.click('.mode-switch [data-mode="region"]'); await page.waitForSelector('.rv-hero', { timeout: 60000 });
+  await page.evaluate(() => window.__map.jumpTo({ center: [152.30, -28.33], zoom: 13 })); await page.waitForTimeout(3500);
+  const kpt = await page.evaluate(() => {
+    const m = window.__map;
+    const f = m.queryRenderedFeatures({ layers: ['region-sites-circle'] }).sort((a, b) => b.properties.score - a.properties.score)
+      .find((x) => { const q = m.project(x.geometry.coordinates); return q.x > 400 && q.x < innerWidth - 450 && q.y > 80 && q.y < innerHeight - 150; });
+    if (!f) return null;
+    const q = m.project(f.geometry.coordinates); return [q.x, q.y];
+  });
+  if (kpt) {
+    await page.mouse.click(kpt[0], kpt[1]); await page.waitForTimeout(800);
+    await page.click('[data-action="place-pond"]');
+    await page.waitForSelector('.designer .score', { timeout: 60000 }); await page.waitForTimeout(3000);
+    const txt = (await page.textContent('.designer')).replace(/\s+/g, ' ');
+    const ha = Number((txt.match(/Catchment\s*([\d.]+) ha/) || [])[1]);
+    check(ha > 0 && await page.evaluate(() => !!window.__map.getLayer('catchment')), `a pond near Killarney gets a traced catchment (${ha} ha)`, failures);
+    check(/Climate\s*Killarney/.test(txt), 'and Killarney\'s climate', failures);
+    await page.click('.designer [data-remove]'); await page.waitForTimeout(600);
+  } else check(false, 'found a region-wide site near Killarney to place a pond on', failures);
+
   const visibleLayers = (id) => page.evaluate((layerId) => {
     const m = window.__map;
     return m.getStyle().layers.filter((l) => l.id.startsWith(layerId) && m.getLayoutProperty(l.id, 'visibility') !== 'none').length;
