@@ -53,7 +53,7 @@ self.onmessage = (e) => {
         const run = { ...r.run };
         delete run.climate;
         const g = run.geometry; // functions can't cross to the page: send the figures
-        run.geometry = { capacity: g.capacity, L: g.L, W: g.W, depth: g.depth, warnings: g.warnings };
+        run.geometry = { capacity: g.capacity, L: g.L, W: g.W, R: g.R, shape: g.shape, depth: g.depth, warnings: g.warnings };
         for (const k of Object.keys(run)) if (ArrayBuffer.isView(run[k])) transfer.push(run[k].buffer);
         transfer.push(heat.som.buffer);
         out.push({ ...r, run, leaky, heat, climate: p.climate || 'cunningham' });

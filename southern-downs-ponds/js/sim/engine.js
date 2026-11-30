@@ -51,7 +51,7 @@ function stepZone(z, inMm, pet, frosts, a, doy) {
  */
 export function simulate(climate, a, s, site, opts = {}) {
   const n = climate.n;
-  const geo = pondGeometry({ surface_m2: a.pond_surface_area_m2, depth_m: a.pond_depth_m, batter: a.pond_batter, aspect: a.pond_aspect });
+  const geo = pondGeometry({ surface_m2: a.pond_surface_area_m2, depth_m: a.pond_depth_m, batter: a.pond_batter });
   const feedbackOn = s.soil_feedback !== 'off';
   const areaM2 = a.irrigated_area_ha * 1e4;
   const tankCap = a.tank_kL;

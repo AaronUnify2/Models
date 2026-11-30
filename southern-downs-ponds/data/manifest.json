@@ -253,9 +253,9 @@
       "source": "Site-finder (find_sites.py) on the QLD DEM resampled to 5 m, in 5 km tiles",
       "url": "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/DEM_TimeSeries_AllUsers/ImageServer",
       "licence": "CC BY 4.0, © State of Queensland",
-      "fetched": "2026-11-28",
-      "notes": "Default site-finder settings; 4582 of 8039 sites have no LiDAR (30 m elevation) and are approximate.",
-      "features": 8039
+      "fetched": "2026-11-30",
+      "notes": "Default site-finder settings; 5013 of 8778 sites have no LiDAR (30 m elevation) and are approximate.",
+      "features": 8778
     },
     "region/watercourses_wim.geojson": {
       "title": "Mapped watercourses, whole council area",

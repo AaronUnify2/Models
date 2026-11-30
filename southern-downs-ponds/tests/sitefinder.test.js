@@ -42,11 +42,9 @@ test('catchment fit: full marks for 1–3 fills, zero at ½ and 6, tapering betw
   assert.ok(catchmentFit(4.5) > 0 && catchmentFit(4.5) < 1);
 });
 
-test('pond clearance radius is half the footprint diagonal', () => {
-  // 1 ML at 1.5 m average depth = 666.7 m²; square → side 25.8 m, half-diagonal 18.3 m
-  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5, pond_aspect: 1 }) - 18.26) < 0.05);
-  // 2:1 → 36.5 × 18.3 m, half-diagonal 20.4 m
-  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5, pond_aspect: 2 }) - 20.41) < 0.05);
+test('pond clearance radius is the radius of the round pond', () => {
+  // 1 ML at 1.5 m average depth = 666.7 m²; a circle of that area has radius 14.6 m
+  assert.ok(Math.abs(pondRadiusM({ sf_reference_pond_ML: 1, sf_pond_avg_depth_m: 1.5 }) - 14.57) < 0.05);
 });
 
 test('buffer filter includes the pond footprint, not just the centre point', () => {

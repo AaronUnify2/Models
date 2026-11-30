@@ -126,7 +126,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
     const v = pondValues(globals(), pond);
     const g = pondGeometryFor(v);
     const r = Math.sqrt((v.irrigated_area_ha * 1e4) / Math.PI);
-    const reach = Math.hypot(g.L, g.W) / 2 + r + 15;
+    const reach = g.R + r + 15;
     let best = null, bestD = -Infinity;
     for (let k = 0; k < 8; k++) {
       const t = (k * Math.PI) / 4;
@@ -141,7 +141,7 @@ export function createFarm({ map, store, silo, terrain, reserveData, soils, desi
   async function geometryWarnings(pond) {
     const v = pondValues(globals(), pond);
     const g = pondGeometryFor(v);
-    const radius = Math.hypot(g.L, g.W) / 2;
+    const radius = g.R; // the round pond's water-line radius
     const out = [];
     const dw = await distanceToWatercourse([pond.lng, pond.lat]);
     out.push(dw < radius + 10

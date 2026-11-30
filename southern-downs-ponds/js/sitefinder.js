@@ -32,15 +32,11 @@ export function expectedML(p, v) {
 
 export const fillsPerYear = (p, v) => expectedML(p, v) / v.sf_reference_pond_ML;
 
-// Clearance radius (m) of the reference pond: half the diagonal of a
-// rectangle holding the volume at the average depth, with the designer's
-// length-to-width ratio. Using the half-diagonal keeps the whole footprint
-// clear whichever way the pond is turned.
+// Clearance radius (m) of the reference pond: a round pond holding the
+// volume at the average depth (designed ponds are round).
 export function pondRadiusM(v) {
   const area = (v.sf_reference_pond_ML * 1000) / v.sf_pond_avg_depth_m;
-  const aspect = v.pond_aspect || 1;
-  const w = Math.sqrt(area / aspect);
-  return Math.hypot(w * aspect, w) / 2;
+  return Math.sqrt(area / Math.PI);
 }
 
 // Catchment fit: full marks for 1–3 fills a year, tapering (on a log scale)

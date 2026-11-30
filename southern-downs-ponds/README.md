@@ -145,8 +145,8 @@ like that.
 drought prices during dry spells. The SPEC §8.1 stocking-rate options remain.
 
 **Road reserve.** Ponds belong on private land beside the drain outlet, not in
-the road reserve (SPEC §11). The site-finder keeps each pond's footprint (half
-its diagonal, so any orientation) plus a setback outside road-type parcels, road
+the road reserve (SPEC §11). The site-finder keeps each pond's footprint (its
+radius: designed ponds are round) plus a setback outside road-type parcels, road
 surfaces and the rail corridor. In the designer the pond and the irrigated
 paddock can be dragged, the paddock starts on the side away from roads, and the
 pond warns if it reaches into a reserve or the watercourse buffer.
@@ -213,6 +213,13 @@ make reliability worse.
 design holds pond coordinates, so keep it private if it points to your own
 block.
 
+**Round ponds.** Designed ponds are round: a truncated cone, the most common
+farm-dam shape, used as the approximation (a site inspection sets the real
+outline). A 2.5 ML pond, 2.5 m deep with 3:1 batters, is about 43 m across at
+the water line. Its true radius (21.5 m) drives the map footprint, the
+catchment, the buffer and reserve checks and both site-finders. Only the
+owner's existing gully ponds stay rectangular, for calibration.
+
 ## Region-wide sites (Stage 5, first part)
 
 `fetch_region.py` gathers the regional inputs:
@@ -236,18 +243,19 @@ in Stage 1. Gaps on the NSW side are filled from the nearest value first.
 browser's own code and keeps the best site within 50 m.
 
 Result with default settings:
-- 719,051 sampled spots, 17,693 pass the filters, **8,039 sites**.
-- **3,457 sites are on LiDAR and 4,582 on 30 m elevation only.** The coarse
+- 719,051 sampled spots, 19,878 pass the filters, **8,778 sites** (round
+  ponds; see below).
+- **3,765 sites are on LiDAR and 5,013 on 30 m elevation only.** The coarse
   sites are approximate: 30 m data can't see road drains well. LiDAR covers
   about half the council area.
 - **Most spots fail on:** too far from road or rail, or a catchment too
   small to fill a pond.
-- **Sites by climate:** Stanthorpe 2,938, Cunningham 2,350, Warwick 1,518,
-  Killarney 680, Allora 553.
+- **Sites by climate:** Stanthorpe 3,224, Cunningham 2,561, Warwick 1,668,
+  Killarney 730, Allora 595.
 
-**Check against Stage 2.** Inside the Cunningham box the 5 m run finds 91
-sites to the 2 m run's 63. 53 of the 63 have a 5 m site within 100 m, but
-only 6 of the 2 m top 10 do. So the coarser grid finds the same places but
+**Check against Stage 2.** Inside the Cunningham box the 5 m run finds 96
+sites to the 2 m run's 68. 58 of the 68 have a 5 m site within 100 m, and
+8 of the 2 m top 10 do. So the coarser grid finds the same places but
 ranks them differently. Use the regional sites for counts and patterns, and
 the Cunningham view for choosing a spot.
 
@@ -305,7 +313,7 @@ how many ponds are built. It takes the best sites first: those whose pond adds
 the most feed in droughts.
 
 **How it works** (`js/region.js`, run in a Web Worker):
-- **Groups:** the 8,039 sites fall into 80 groups by climate point, catchment
+- **Groups:** the 8,778 sites fall into 80 groups by climate point, catchment
   yield and how much road they drain.
 - **Representative ponds:** one pond per group, with the default kit, runs day
   by day from 1990.
@@ -320,7 +328,7 @@ the most feed in droughts.
 
 **What it shows**, with the defaults:
 - **Drought feed:** with 1,000 ponds, under 0.1% of the herd's drought feed;
-  with all 8,039, about 0.1%.
+  with all 8,778, about 0.1%.
 - **Worst drought:** the longest regional drought ran 82 days from July 2019.
   By then the ponds have run dry, so watering only keeps paddocks alive and
   they grow next to nothing. No number of sites carries even 25% of the herd
@@ -330,14 +338,14 @@ the most feed in droughts.
   record: about −$105m.
 - **What would it take?** To carry a quarter of the herd through that drought:
   about 44,000 ha kept green, needing about 114 GL in store when it starts.
-  All 8,039 ponds hold about 20 GL when full, though they would catch about
-  112 GL in an average year. **Storage, not catchment, is the limit.**
-- **Water taken from downstream.** 1,000 ponds would catch about 21 GL/yr,
+  All 8,778 ponds hold about 22 GL when full, though they would catch about
+  122 GL in an average year. **Storage, not catchment, is the limit.**
+- **Water taken from downstream.** 1,000 ponds would catch about 22 GL/yr,
   3–4% of the council area's runoff (about 520–690 GL/yr from gauge runoff
   depths).
   - **Leslie Dam:** 62–74 GL/yr inflow; the ponds take about 1.5%.
   - **Connolly Dam:** an estimate (no usable gauge), 10–13 GL/yr; about 2–3%.
-  - **Storm King Dam:** 4–7 GL/yr, and the ponds would take **14–22%**. The
+  - **Storm King Dam:** 4–7 GL/yr, and the ponds would take **15–24%**. The
     panel warns, since that is the most likely objection to building at
     scale. The traced outline is larger than the published catchment, so
     this errs high.

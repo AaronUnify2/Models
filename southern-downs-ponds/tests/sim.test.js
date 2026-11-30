@@ -103,7 +103,7 @@ test('a pond with zero catchment never fills', () => {
 // ---------------------------------------------------------------- modules
 
 test('pond geometry: default holds about 2.5 ML; level and volume invert', () => {
-  const g = pondGeometry({ surface_m2: A.pond_surface_area_m2, depth_m: A.pond_depth_m, batter: A.pond_batter, aspect: A.pond_aspect });
+  const g = pondGeometry({ surface_m2: A.pond_surface_area_m2, depth_m: A.pond_depth_m, batter: A.pond_batter });
   assert.ok(Math.abs(g.capacity / 1000 - 2.5) < 0.1, `capacity ${g.capacity}`);
   assert.ok(Math.abs(g.surfaceAt(g.capacity) - A.pond_surface_area_m2) < 1);
   for (const h of [0.1, 0.7, 1.3, 2.2]) assert.ok(Math.abs(g.levelAt(g.volAt(h)) - h) < 0.01);

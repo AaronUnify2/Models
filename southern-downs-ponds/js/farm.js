@@ -8,7 +8,7 @@ import { capitalCost, valuePerHaDay } from './sim/cost.js';
 
 // Assumptions each pond sets for itself; everything else is shared.
 export const PER_POND_KEYS = [
-  'pond_size_ML', 'pond_depth_m', 'pond_batter', 'pond_aspect', 'seepage_mm_day', 'stock_head', 'stock_L_per_head_day',
+  'pond_size_ML', 'pond_depth_m', 'pond_batter', 'seepage_mm_day', 'stock_head', 'stock_L_per_head_day',
   'tank_kL', 'dry_patch_m2', 'transfer_flow_Lmin', 'transfer_head_m', 'transfer_eff', 'transfer_max_hours',
   'pressure_flow_Lmin', 'pressure_kPa', 'pressure_extra_head_m', 'pressure_eff', 'pressure_max_hours',
   'irrigated_area_ha', 'irrigation_efficiency', 'pv_W', 'battery_kWh', 'battery_min_soc', 'performance_ratio', 'controller_eff',
@@ -17,11 +17,11 @@ export const PER_POND_KEYS = [
 export const PER_POND_SETTINGS = ['control', 'tank_overflow'];
 
 // Surface area (m²) that gives a pond of `ML` with the given depth, batter and shape.
-export function surfaceForSize(ML, depth, batter, aspect) {
+export function surfaceForSize(ML, depth, batter) {
   let lo = 10, hi = 200000;
   for (let k = 0; k < 60; k++) {
     const mid = (lo + hi) / 2;
-    const cap = pondGeometry({ surface_m2: mid, depth_m: depth, batter, aspect }).capacity;
+    const cap = pondGeometry({ surface_m2: mid, depth_m: depth, batter }).capacity;
     if (cap < ML * 1000) lo = mid; else hi = mid;
   }
   return (lo + hi) / 2;
@@ -30,17 +30,22 @@ export function surfaceForSize(ML, depth, batter, aspect) {
 // The full assumption set for one pond.
 export function pondValues(globals, pond) {
   const v = { ...globals, ...(pond.params || {}) };
-  v.pond_surface_area_m2 = surfaceForSize(v.pond_size_ML, v.pond_depth_m, v.pond_batter, v.pond_aspect);
+  v.pond_surface_area_m2 = surfaceForSize(v.pond_size_ML, v.pond_depth_m, v.pond_batter);
   return v;
 }
 export const pondSettings = (system, pond) => ({ ...system, ...(pond.system || {}) });
-export const pondGeometryFor = (v) => pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter, aspect: v.pond_aspect });
+export const pondGeometryFor = (v) => pondGeometry({ surface_m2: v.pond_surface_area_m2, depth_m: v.pond_depth_m, batter: v.pond_batter });
 
-// Footprint rectangle (lon/lat ring), long axis east–west.
+// Footprint: the round pond's full water line (lon/lat ring, 48 points).
 export function footprintRing(pond, geometry) {
   const kx = 111320 * Math.cos((pond.lat * Math.PI) / 180), ky = 110540;
-  const hl = geometry.L / 2, hw = geometry.W / 2;
-  return [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw], [-hl, -hw]].map(([dx, dy]) => [pond.lng + dx / kx, pond.lat + dy / ky]);
+  const r = geometry.R ?? Math.hypot(geometry.L, geometry.W) / 2;
+  const ring = [];
+  for (let k = 0; k <= 48; k++) {
+    const t = (2 * Math.PI * k) / 48;
+    ring.push([pond.lng + (r * Math.cos(t)) / kx, pond.lat + (r * Math.sin(t)) / ky]);
+  }
+  return ring;
 }
 
 /**

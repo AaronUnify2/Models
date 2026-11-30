@@ -17,7 +17,7 @@ const pct = (v) => `${Math.round(v * 100)}%`;
 const ESSENTIALS = ['pond_size_ML', 'irrigated_area_ha', 'tank_kL', 'pv_W', 'battery_kWh'];
 // Which variables sit under each part of the score
 const PARTS = {
-  water: { label: 'Water', keys: ['pond_depth_m', 'pond_batter', 'seepage_mm_day', 'stock_head', 'pond_aspect', 'stock_L_per_head_day', 'smart_reserve_frac'] },
+  water: { label: 'Water', keys: ['pond_depth_m', 'pond_batter', 'seepage_mm_day', 'stock_head', 'stock_L_per_head_day', 'smart_reserve_frac'] },
   pasture: { label: 'Pasture', keys: ['smart_trigger', 'smart_target', 'smart_survival_trigger', 'smart_skip_rain_mm', 'smart_skip_days', 'irrigation_efficiency', 'awc_fraction'], settings: ['control'] },
   money: { label: 'Money', keys: ['transfer_flow_Lmin', 'pressure_flow_Lmin', 'transfer_head_m', 'transfer_eff', 'transfer_max_hours', 'pressure_kPa',
     'pressure_extra_head_m', 'pressure_eff', 'pressure_max_hours', 'battery_min_soc', 'performance_ratio', 'controller_eff', 'pipe_pond_tank_m', 'pipe_tank_field_m', 'dry_patch_m2'],
