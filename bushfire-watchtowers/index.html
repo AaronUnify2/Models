@@ -1,0 +1,2715 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bushfire Watchtowers 3D</title>
+  <meta name="description" content="Live Queensland fire incidents and NASA satellite hotspots on a 3D terrain map, with watchtowers, wind and ember zones.">
+  <meta name="theme-color" content="#0d1110">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d1110'/%3E%3Cpath d='M16 5c1.5 4.5 6 7 6 12.5 0 4.2-2.7 7.5-6 7.5s-6-3.3-6-7.5c0-3.2 1.8-5 3-7.5.8 2 1.6 3 3 3.5 0-3-.8-5.5 0-8.5Z' fill='%23ff6a2b'/%3E%3Cpath d='M16 15c1 2.6 3 3.8 3 6.4 0 2.4-1.3 3.6-3 3.6s-3-1.2-3-3.6c0-2 1.7-3.2 3-6.4Z' fill='%23ffd27a'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&display=swap">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.css">
+  <style>
+    /* Bushfire Watchtowers 3D: the "night-time land survey" look from the
+       Southern Downs Ponds model. The imagery is dimmed so the data glows.
+       Fire gets the strongest colour, wind is cyan, watchtowers are green. */
+
+    :root {
+      --bg: #0d1110;
+      --panel: rgba(18, 24, 22, 0.78);
+      --panel-solid: #141a18;
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --panel-hover: rgba(255, 255, 255, 0.05);
+      --text: #e8ece9;
+      --text-dim: #929f99;
+      --water: #4fd1e8;          /* wind */
+      --soil-live: #3fbf6a;      /* watchtowers, "all clear" */
+      --warn: #f2b84b;           /* ember zones, NASA wind */
+      --danger: #ea7e70;
+      --fire: #ff6a2b;
+      --fire-core: #ffd27a;
+      --track: rgba(255, 255, 255, 0.14);
+      --shadow: 0 10px 40px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+      --glow-fire: 0 0 18px rgba(255, 106, 43, 0.45);
+
+      --font-display: 'Space Grotesk', system-ui, sans-serif;
+      --font-body: 'Inter', system-ui, sans-serif;
+
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --t-ui: 260ms;
+
+      --gap: 16px;
+      --radius: 14px;
+      --left-w: 304px;
+      --right-w: 340px;
+      --rail-w: 48px;
+
+      color-scheme: dark;
+    }
+
+    /* ---------------------------------------------------------------- base */
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    /* The app is the screen: nothing inside can make the page larger than it. */
+    body { position: fixed; inset: 0; }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      overflow: clip;
+      background: var(--bg);
+      color: var(--text);
+      font: 400 14px/1.45 var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #map { position: absolute; inset: 0; }
+    #map.is-placing .maplibregl-canvas-container { cursor: crosshair; }
+
+    button, input, select, textarea { font: inherit; color: inherit; }
+    a { color: var(--water); text-underline-offset: 2px; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    .eyebrow, .label {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    :focus-visible { outline: 2px solid var(--water); outline-offset: 2px; border-radius: 6px; }
+
+    h1, h2, h3 { font-family: var(--font-display); font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+    h1 { font-size: 17px; line-height: 1.2; }
+    h2 { font-size: 16px; line-height: 1.25; }
+    h3 { font-size: 13px; }
+
+    /* ---------------------------------------------------------------- panels */
+
+    .panel {
+      position: absolute;
+      top: var(--gap);
+      bottom: var(--gap);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      backdrop-filter: blur(14px) saturate(1.2);
+      -webkit-backdrop-filter: blur(14px) saturate(1.2);
+      border: 1px solid var(--panel-border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      transition: transform var(--t-ui) var(--ease), opacity var(--t-ui) var(--ease), visibility 0s;
+    }
+    .panel--left { left: var(--gap); width: var(--left-w); }
+    .panel--right { right: var(--gap); width: var(--right-w); }
+
+    /* Collapsing fades a panel where it stands (sliding it off-screen widens
+       the page and Android Chrome then zooms the whole app out). */
+    body.left-collapsed .panel--left,
+    body.right-collapsed .panel--right {
+      opacity: 0; pointer-events: none; visibility: hidden;
+      transition: transform var(--t-ui) var(--ease), opacity var(--t-ui) var(--ease), visibility 0s linear var(--t-ui);
+    }
+    body.left-collapsed .panel--left { transform: translateX(calc(-1 * var(--gap))); }
+    body.right-collapsed .panel--right { transform: translateX(var(--gap)); }
+
+    .panel__head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; }
+    .panel__body {
+      flex: 1;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 0 10px 16px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--track) transparent;
+    }
+
+    .brand { display: flex; gap: 12px; align-items: center; flex: 1; min-width: 0; }
+    .brand__mark { flex: none; width: 34px; height: 34px; filter: drop-shadow(0 0 8px rgba(255, 106, 43, 0.5)); }
+
+    .icon-btn {
+      flex: none;
+      display: inline-grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-dim);
+      cursor: pointer;
+      transition: background var(--t-ui) var(--ease), color var(--t-ui) var(--ease);
+    }
+    .icon-btn:hover { background: var(--panel-hover); color: var(--text); }
+    .icon-btn svg { width: 18px; height: 18px; }
+
+    /* icon rails shown when a panel is collapsed */
+    .rail {
+      position: absolute;
+      top: var(--gap);
+      z-index: 9;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 6px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.9);
+      transition: opacity var(--t-ui) var(--ease), transform var(--t-ui) var(--ease);
+    }
+    .rail--left { left: var(--gap); }
+    .rail--right { right: var(--gap); }
+    body.left-collapsed .rail--left,
+    body.right-collapsed .rail--right { opacity: 1; pointer-events: auto; transform: none; }
+    .rail .icon-btn { width: 36px; height: 36px; color: var(--text); }
+
+    /* ---------------------------------------------------------------- headline figures */
+
+    .headline {
+      display: grid;
+      grid-template-columns: repeat(3, auto);
+      justify-content: space-between;
+      gap: 4px 10px;
+      margin: 2px 8px 8px;
+      padding: 12px 10px;
+      border-top: 1px solid var(--panel-border);
+      border-bottom: 1px solid var(--panel-border);
+    }
+    .figure { min-width: 0; }
+    .figure__value {
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: 32px;
+      line-height: 1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .figure__label { margin-top: 6px; font-size: 11px; line-height: 1.25; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+    .figure--fire .figure__value { color: var(--fire); text-shadow: var(--glow-fire); }
+    .figure--live .figure__value { color: var(--soil-live); }
+
+    .status-row { display: flex; align-items: center; gap: 8px; margin: 0 8px 6px; font-size: 12px; color: var(--text-dim); }
+    .status-row span { flex: 1; }
+
+    /* ---------------------------------------------------------------- layer rows */
+
+    .layer-group { margin-top: 8px; }
+    .layer-group__title { padding: 8px 8px 4px; }
+
+    .layer { border-radius: 10px; transition: background var(--t-ui) var(--ease); }
+    .layer:hover, .layer:focus-within { background: var(--panel-hover); }
+    .layer__row {
+      display: grid;
+      grid-template-columns: 16px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      min-height: 40px;
+      padding: 6px 8px;
+      cursor: pointer;
+    }
+    .layer__row--plain { cursor: default; }
+    .layer__name { font-weight: 500; line-height: 1.25; }
+    .layer__sub { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
+    .layer.is-off .layer__name { color: var(--text-dim); }
+    .layer__extra { display: grid; gap: 8px; padding: 0 8px 10px 34px; }
+    .layer.is-off .layer__extra { display: none; }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      background: var(--swatch, var(--text-dim));
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08) inset;
+      transition: opacity var(--t-ui) var(--ease);
+    }
+    .swatch--glow { border-radius: 50%; background: radial-gradient(circle, var(--swatch) 0 30%, transparent 72%); box-shadow: none; }
+    .swatch--dot { border-radius: 50%; width: 10px; height: 10px; margin: 2px; box-shadow: 0 0 6px var(--swatch); }
+    .swatch--cone { background: color-mix(in srgb, var(--swatch) 25%, transparent); box-shadow: 0 0 0 1.5px var(--swatch) inset; border-radius: 2px 50% 50% 2px; }
+    .swatch--dash { height: 3px; background: repeating-linear-gradient(90deg, var(--swatch) 0 4px, transparent 4px 7px); box-shadow: none; }
+    .swatch--image { background: linear-gradient(135deg, #3c4a32, #1e2a22 55%, #4b4030); }
+    .swatch--relief { background: linear-gradient(135deg, rgba(255,255,255,0.55), rgba(0,0,0,0.6)); }
+    .layer.is-off .swatch { opacity: 0.35; }
+
+    /* toggle switch built on a real checkbox */
+    .switch { position: relative; width: 34px; height: 20px; flex: none; }
+    .switch input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    .switch__track { position: absolute; inset: 0; border-radius: 10px; background: var(--track); transition: background var(--t-ui) var(--ease); pointer-events: none; }
+    .switch__track::after {
+      content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+      background: var(--text); transition: transform var(--t-ui) var(--ease);
+    }
+    .switch input:checked + .switch__track { background: var(--water); }
+    .switch input:checked + .switch__track::after { transform: translateX(14px); background: #0d1110; }
+    .switch input:focus-visible + .switch__track { outline: 2px solid var(--water); outline-offset: 2px; }
+
+    .seg { display: inline-flex; flex-wrap: wrap; width: max-content; max-width: 100%; padding: 2px; border-radius: 8px; background: var(--track); }
+    .seg button {
+      padding: 3px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background var(--t-ui) var(--ease), color var(--t-ui) var(--ease);
+    }
+    .seg button[aria-pressed='true'] { background: var(--panel-solid); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+    .seg-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .seg-row .label { min-width: 0; }
+
+    .hint { margin: 0; font-size: 12px; color: var(--text-dim); }
+
+    /* ---------------------------------------------------------------- sections */
+
+    .section { margin: 2px 0; border-radius: 10px; }
+    .section > summary {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 8px;
+      border-radius: 10px;
+      cursor: pointer;
+      list-style: none;
+      font-family: var(--font-display);
+      font-weight: 600;
+    }
+    .section > summary::-webkit-details-marker { display: none; }
+    .section > summary:hover { background: var(--panel-hover); }
+    .section > summary::after {
+      content: ''; margin-left: auto; width: 7px; height: 7px;
+      border-right: 1.5px solid var(--text-dim); border-bottom: 1.5px solid var(--text-dim);
+      transform: rotate(-45deg); transition: transform var(--t-ui) var(--ease);
+    }
+    .section[open] > summary::after { transform: rotate(45deg); }
+    .section__body { padding: 2px 8px 10px; font-size: 13px; }
+    .section__body p { margin: 0 0 8px; color: var(--text-dim); }
+    .section__body strong { color: var(--text); font-weight: 500; }
+    .divider { border: 0; border-top: 1px solid var(--panel-border); margin: 10px 8px 4px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--panel-border);
+      background: transparent; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer;
+      transition: background var(--t-ui) var(--ease), border-color var(--t-ui) var(--ease), color var(--t-ui) var(--ease);
+    }
+    .btn:hover { background: var(--panel-hover); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn svg { width: 15px; height: 15px; }
+    .btn--small { padding: 3px 9px; font-size: 12px; }
+    .btn--fire { background: var(--fire); color: #1a0d06; border-color: transparent; }
+    .btn--fire:hover { background: var(--fire); filter: brightness(1.08); }
+    .btn[aria-pressed='true'] { border-color: var(--soil-live); color: var(--soil-live); }
+    .btn--danger:hover, .btn--danger:focus-visible { color: var(--danger); border-color: var(--danger); background: transparent; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .legend { display: grid; gap: 5px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 12px; }
+    .legend li { display: grid; grid-template-columns: 14px 1fr; align-items: center; gap: 8px; color: var(--text-dim); }
+    .legend .swatch { width: 12px; height: 12px; }
+    .legend-title { margin: 8px 0 6px; }
+
+    /* watchtower list (left panel) */
+    .tower-row { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 8px; padding: 4px 0; }
+    .tower-row input {
+      min-width: 0; width: 100%; padding: 5px 8px; border-radius: 8px;
+      border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.2); font-size: 13px;
+    }
+    .tower-row input:focus { outline: none; border-color: var(--soil-live); }
+    .tower-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+
+    /* ---------------------------------------------------------------- right panel: incident list */
+
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+      color: var(--chip, var(--text-dim));
+      background: color-mix(in srgb, var(--chip, var(--text-dim)) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--chip, var(--text-dim)) 35%, transparent);
+    }
+    .chip--fire { --chip: var(--fire); }
+    .chip--warn { --chip: var(--warn); }
+    .chip--danger { --chip: var(--danger); }
+    .chip--water { --chip: var(--water); }
+    .chip--live { --chip: var(--soil-live); }
+
+    .list-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 8px 8px; }
+
+    .inc {
+      display: grid;
+      grid-template-columns: 26px 1fr auto;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 8px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      text-align: left;
+      cursor: pointer;
+      transition: background var(--t-ui) var(--ease);
+    }
+    .inc:hover, .inc:focus-visible { background: var(--panel-hover); }
+    .inc__icon { width: 22px; height: 28px; color: var(--c); filter: drop-shadow(0 0 5px var(--c)); }
+    .inc__icon--pin { width: 12px; height: 12px; margin: 0 5px; border-radius: 50%; background: var(--c); }
+    .inc__main { min-width: 0; }
+    .inc__title { display: block; font-weight: 500; line-height: 1.25; }
+    .inc__sub { display: block; font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inc__meta { display: grid; justify-items: end; gap: 4px; }
+    .inc__dist { font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+    .empty {
+      margin: 4px 8px 10px;
+      padding: 18px 16px;
+      border: 1px dashed var(--panel-border);
+      border-radius: 12px;
+    }
+    .empty h3 { font-size: 15px; }
+    .empty p { margin: 6px 0 0; color: var(--text-dim); font-size: 13px; }
+
+    /* ---------------------------------------------------------------- right panel: detail card */
+
+    .card {
+      margin: 4px 8px 10px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--panel-hover);
+      border: 1px solid var(--panel-border);
+      animation: card-in var(--t-ui) var(--ease);
+    }
+    @keyframes card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    .card__head { display: flex; align-items: flex-start; gap: 10px; }
+    .card__head h3 { flex: 1; font-size: 17px; line-height: 1.25; }
+    .card__icon { flex: none; width: 26px; height: 34px; color: var(--c); filter: drop-shadow(0 0 8px var(--c)); }
+    .card dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 12px 0 0; font-size: 13px; }
+    .card dt { color: var(--text-dim); }
+    .card dd { margin: 0; overflow-wrap: anywhere; }
+    .card .note { margin: 12px 0 0; font-size: 12px; color: var(--text-dim); }
+    .card .btn-row { margin-top: 14px; }
+    .card h4 { margin: 16px 0 6px; font: 500 11px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+    .card textarea {
+      width: 100%; min-height: 76px; resize: vertical; padding: 8px 10px; border-radius: 10px;
+      border: 1px solid var(--panel-border); background: rgba(0, 0, 0, 0.22); font-size: 13px; line-height: 1.4;
+    }
+    .card textarea:focus, .card input:focus { outline: none; border-color: var(--soil-live); }
+    .card .name-input {
+      flex: 1; min-width: 0; padding: 2px 6px; margin: -2px -6px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; font: 600 17px var(--font-display);
+    }
+    .card .name-input:hover { border-color: var(--panel-border); }
+    .back-btn { margin: 0 8px 8px; }
+
+    .weather { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 4px; }
+    .weather div { padding: 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); }
+    .weather b { display: block; font: 600 18px var(--font-display); font-variant-numeric: tabular-nums; }
+    .weather span { font-size: 11px; color: var(--text-dim); }
+    .wind-dir { display: inline-block; color: var(--water); }
+
+    .near { display: grid; gap: 2px; }
+    .near button { display: flex; gap: 8px; align-items: baseline; width: 100%; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; font-size: 13px; }
+    .near button:hover { background: var(--panel-hover); }
+    .near .num { flex: none; min-width: 5.4em; color: var(--fire); font-weight: 600; white-space: nowrap; }
+    .near span:last-child { min-width: 0; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ---------------------------------------------------------------- map chrome */
+
+    .map-tools {
+      position: absolute;
+      top: var(--gap);
+      right: calc(var(--right-w) + var(--gap) * 2);
+      z-index: 8;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 4px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      transition: right var(--t-ui) var(--ease);
+    }
+    body.right-collapsed .map-tools { right: calc(var(--rail-w) + var(--gap) * 2 + 4px); }
+    .map-tools .icon-btn { color: var(--text); width: 34px; height: 34px; }
+    .map-tools .icon-btn[aria-pressed='true'] { color: var(--water); background: var(--panel-hover); }
+    .map-tools #place-tower[aria-pressed='true'] { color: var(--soil-live); }
+    .map-tools hr { width: 70%; margin: 2px auto; border: 0; border-top: 1px solid var(--panel-border); }
+
+    /* Warnings and the stale-data banner float at the top, between the panels. */
+    .top-stack {
+      position: absolute;
+      top: var(--gap);
+      left: calc(var(--left-w) + var(--gap) * 2);
+      right: calc(var(--right-w) + var(--gap) * 3 + 44px);
+      z-index: 9;
+      display: grid;
+      justify-items: center;
+      gap: 8px;
+      pointer-events: none;
+      transition: left var(--t-ui) var(--ease), right var(--t-ui) var(--ease);
+    }
+    body.left-collapsed .top-stack { left: calc(var(--rail-w) + var(--gap) * 2 + 4px); }
+    body.right-collapsed .top-stack { right: calc(var(--rail-w) + var(--gap) * 3 + 48px); }
+    .top-stack > * { pointer-events: auto; }
+
+    .banner {
+      display: none;
+      width: min(100%, 520px);
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid color-mix(in srgb, var(--tone, var(--warn)) 45%, transparent);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+    }
+    .banner.show { display: block; }
+    .banner--bad { --tone: var(--danger); }
+    .banner button { margin-left: 8px; }
+
+    .warnings { display: grid; gap: 6px; width: min(100%, 520px); max-height: 40vh; overflow-y: auto; }
+    .warning {
+      display: grid;
+      grid-template-columns: 18px 1fr;
+      gap: 10px;
+      align-items: start;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: color-mix(in srgb, var(--tone) 16%, rgba(18, 24, 22, 0.9));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+    }
+    .warning svg { width: 18px; height: 18px; color: var(--tone); }
+    .warning strong { color: var(--tone); font-weight: 600; letter-spacing: 0.03em; }
+    .warning--fire { --tone: #ff7a4a; }
+    .warning--ember { --tone: var(--warn); }
+
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: calc(var(--gap) + 28px);
+      z-index: 20;
+      max-width: min(92vw, 460px);
+      padding: 9px 14px;
+      border-radius: 12px;
+      background: var(--panel-solid);
+      border: 1px solid var(--panel-border);
+      box-shadow: var(--shadow);
+      font-size: 13px;
+      opacity: 0;
+      transform: translate(-50%, 8px);
+      pointer-events: none;
+      transition: opacity var(--t-ui) var(--ease), transform var(--t-ui) var(--ease);
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+    .toast--error { border-color: color-mix(in srgb, var(--danger) 60%, transparent); color: #ffd2cb; }
+    .toast--tower { border-color: color-mix(in srgb, var(--soil-live) 60%, transparent); }
+    .toast button { margin-left: 10px; }
+
+    /* MapLibre control restyling */
+    .maplibregl-ctrl-bottom-left { left: calc(var(--left-w) + var(--gap) * 2); transition: left var(--t-ui) var(--ease); }
+    body.left-collapsed .maplibregl-ctrl-bottom-left { left: calc(var(--rail-w) + var(--gap) * 2 + 4px); }
+    .maplibregl-ctrl-bottom-right { right: calc(var(--right-w) + var(--gap) * 2); transition: right var(--t-ui) var(--ease); }
+    body.right-collapsed .maplibregl-ctrl-bottom-right { right: calc(var(--rail-w) + var(--gap) * 2 + 4px); }
+    .maplibregl-ctrl-scale {
+      background: var(--panel) !important; color: var(--text-dim) !important;
+      border-color: var(--text-dim) !important; font: 500 11px var(--font-body);
+      backdrop-filter: blur(10px);
+    }
+    .maplibregl-ctrl.maplibregl-ctrl-attrib {
+      background: var(--panel) !important; color: var(--text-dim);
+      backdrop-filter: blur(10px); border-radius: 10px !important; font-size: 11px;
+    }
+    .maplibregl-ctrl-attrib a { color: var(--text-dim) !important; }
+    .maplibregl-ctrl-attrib-button { filter: invert(0.8); }
+
+    /* ---------------------------------------------------------------- markers on the map */
+
+    /* Fires: a flickering flame standing on the ground. The flicker is plain
+       CSS on a handful of elements, so the map itself never has to redraw
+       every frame (which would flatten a phone battery). */
+    /* (no "position" here: MapLibre positions markers absolutely, and that
+       also anchors the glow and ring drawn with ::before and ::after) */
+    .fire-marker {
+      --s: 26px;
+      width: var(--s);
+      height: calc(var(--s) * 1.3);
+      padding: 0;
+      border: 0;
+      background: none;
+      cursor: pointer;
+    }
+    .fire-marker::before {
+      content: '';
+      position: absolute;
+      left: 50%;
+      bottom: calc(var(--s) * -0.18);
+      width: calc(var(--s) * 1.7);
+      height: calc(var(--s) * 0.55);
+      margin-left: calc(var(--s) * -0.85);
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, color-mix(in srgb, var(--c) 75%, transparent) 0, transparent 70%);
+      pointer-events: none;
+    }
+    .fire-marker .flame {
+      position: relative;
+      display: block;
+      width: 100%;
+      height: 100%;
+      transform-origin: 50% 100%;
+      animation: flicker 1.7s ease-in-out infinite alternate;
+      filter: drop-shadow(0 0 5px var(--c)) drop-shadow(0 0 12px color-mix(in srgb, var(--c) 60%, transparent));
+    }
+    .fire-marker .flame__outer { fill: var(--c); }
+    .fire-marker .flame__inner { fill: var(--fire-core); transform-box: fill-box; transform-origin: 50% 100%; animation: flicker-core 0.9s ease-in-out infinite alternate; }
+    .fire-marker.is-going { --s: 34px; }
+    .fire-marker.is-quiet { --s: 22px; }
+    .fire-marker.is-quiet .flame { animation-duration: 2.6s; filter: drop-shadow(0 0 4px var(--c)); opacity: 0.88; }
+    .fire-marker.is-quiet .flame__inner { opacity: 0.75; }
+    .fire-marker.is-planned { --s: 19px; }
+    .fire-marker.is-selected .flame { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 14px var(--c)); }
+    .fire-marker.is-selected::after {
+      content: ''; position: absolute; left: 50%; bottom: calc(var(--s) * -0.32);
+      width: calc(var(--s) * 1.5); height: calc(var(--s) * 0.5); margin-left: calc(var(--s) * -0.75);
+      border-radius: 50%; border: 2px solid #fff; opacity: 0.85;
+    }
+    @keyframes flicker {
+      0%   { transform: scale(1, 1) skewX(0deg); }
+      30%  { transform: scale(0.95, 1.07) skewX(-2.5deg); }
+      55%  { transform: scale(1.04, 0.95) skewX(1.5deg); }
+      80%  { transform: scale(0.97, 1.05) skewX(-1deg); }
+      100% { transform: scale(1.02, 0.98) skewX(2deg); }
+    }
+    @keyframes flicker-core {
+      0%   { transform: scale(1, 1); }
+      50%  { transform: scale(0.88, 1.12); }
+      100% { transform: scale(1.06, 0.9); }
+    }
+
+    /* Non-fire incidents (crashes, rescues): a plain glowing pin. */
+    .incident-pin {
+      width: 16px; height: 16px; padding: 0; border-radius: 50%; cursor: pointer;
+      border: 2px solid rgba(13, 17, 16, 0.85);
+      background: var(--c);
+      box-shadow: 0 0 10px var(--c);
+    }
+    .incident-pin.is-selected { border-color: #fff; }
+
+    /* Watchtowers: a lit beacon on a short pole. */
+    .tower-marker { display: grid; justify-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+    .tower-marker__head {
+      display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+      background: rgba(13, 17, 16, 0.88); border: 2px solid var(--c); color: var(--c);
+      box-shadow: 0 0 12px color-mix(in srgb, var(--c) 70%, transparent);
+    }
+    .tower-marker__head svg { width: 17px; height: 17px; }
+    .tower-marker__pole { width: 2px; height: 12px; background: linear-gradient(var(--c), transparent); }
+    .tower-marker.is-selected .tower-marker__head { border-color: #fff; }
+
+    /* ---------------------------------------------------------------- phones */
+
+    @media (max-width: 720px) {
+      :root { --gap: 10px; --left-w: min(86vw, 320px); }
+      .panel--left { bottom: var(--gap); z-index: 12; }
+      .panel--right {
+        top: auto;
+        left: var(--gap);
+        right: var(--gap);
+        width: auto;
+        height: min(62vh, 520px);
+        z-index: 11;
+      }
+      /* bottom sheet: collapsed still shows its head */
+      body.right-collapsed .panel--right { opacity: 1; pointer-events: auto; visibility: visible; transform: translateY(calc(100% - 64px)); }
+      body.right-collapsed .panel--right .panel__body { visibility: hidden; }
+      .panel--right .panel__head { cursor: pointer; padding-top: 18px; }
+      .panel--right .panel__head::before {
+        content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px;
+        margin-left: -18px; border-radius: 2px; background: var(--track);
+      }
+      .panel--right #collapse-right { display: none; }
+      .rail--right { display: none; }
+      .map-tools, body.right-collapsed .map-tools { right: var(--gap); }
+      .top-stack, body.left-collapsed .top-stack, body.right-collapsed .top-stack { left: calc(var(--gap) + 58px); right: calc(var(--gap) + 52px); }
+      .maplibregl-ctrl-bottom-left, body.left-collapsed .maplibregl-ctrl-bottom-left { left: 0; bottom: 64px; }
+      .maplibregl-ctrl-bottom-right, body.right-collapsed .maplibregl-ctrl-bottom-right { right: 0; bottom: 64px; }
+      .toast { bottom: 84px; }
+      .figure__value { font-size: 28px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 1ms !important; animation: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-mark" viewBox="0 0 34 34"><circle cx="17" cy="17" r="15.5" fill="none" stroke="#e8ece9" stroke-opacity=".3"/><path d="M17 6c1.6 4.6 6.2 7.2 6.2 12.8 0 4.4-2.8 8-6.2 8s-6.2-3.6-6.2-8c0-3.3 1.9-5.2 3.1-7.8.8 2 1.7 3.1 3.1 3.6 0-3.1-.8-5.6 0-8.6Z" fill="#ff6a2b"/><path d="M17 16.5c1 2.6 3 3.8 3 6.4 0 2.4-1.3 3.6-3 3.6s-3-1.2-3-3.6c0-2 1.7-3.2 3-6.4Z" fill="#ffd27a"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 32"><path class="flame__outer" fill="currentColor" d="M12 1c2.2 6.3 8.6 9.8 8.6 17.6C20.6 25 16.8 31 12 31S3.4 25 3.4 18.6c0-4.6 2.6-7.3 4.3-10.9 1.1 2.8 2.4 4.3 4.3 5C12 8.5 10.9 5 12 1Z"/><path class="flame__inner" fill="#ffd27a" d="M12 15c1.5 3.9 4.6 5.6 4.6 9.6 0 3.6-2 5.6-4.6 5.6s-4.6-2-4.6-5.6c0-3 2.6-4.8 4.6-9.6Z"/></symbol>
+    <symbol id="i-tower" viewBox="0 0 24 24"><path d="M9 21 11 9h2l2 12M8 9h8M10 5h4l1 4H9l1-4ZM12 2v3M9.7 15h4.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="5" cy="7" r="1.2" fill="currentColor"/><circle cx="5" cy="12" r="1.2" fill="currentColor"/><circle cx="5" cy="17" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5M6.5 10v9h11v-9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><path d="m12 4 3.2 8H8.8L12 4Z" fill="currentColor"/><path d="m12 20-3.2-8h6.4L12 20Z" fill="currentColor" opacity=".35"/></symbol>
+    <symbol id="i-terrain" viewBox="0 0 24 24"><path d="m3 18 5.5-8 3.5 5 2.5-3.5L21 18H3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fly" viewBox="0 0 24 24"><path d="m3 18 5.5-8 3.5 5 2.5-3.5L21 18H3Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 3.5h5.5V9M20.5 3.5 14 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10.5 10.5v5.5M13.5 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.5 21.5 20h-19L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.3v.1" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  </svg>
+
+  <div id="map" role="region" aria-label="3D map of fire incidents"></div>
+
+  <!-- ============================================================ left panel: layers -->
+  <aside class="panel panel--left" id="panel-left" aria-label="Layers and controls">
+    <div class="panel__head">
+      <div class="brand">
+        <svg class="brand__mark" aria-hidden="true"><use href="#i-mark"/></svg>
+        <div>
+          <h1>Bushfire Watchtowers</h1>
+          <div class="eyebrow">Queensland · live · 3D</div>
+        </div>
+      </div>
+      <button class="icon-btn" id="collapse-left" aria-label="Hide layers panel" title="Hide panel"><svg aria-hidden="true"><use href="#i-left"/></svg></button>
+    </div>
+
+    <div class="panel__body">
+      <div class="headline">
+        <div class="figure"><div class="figure__value" id="fig-incidents">—</div><div class="figure__label">Incidents</div></div>
+        <div class="figure figure--fire"><div class="figure__value" id="fig-going">—</div><div class="figure__label">Going</div></div>
+        <div class="figure figure--live"><div class="figure__value" id="fig-towers">0</div><div class="figure__label">Towers</div></div>
+      </div>
+      <div class="status-row">
+        <span id="last-update">Loading incidents…</span>
+        <button class="btn btn--small" id="btn-refresh" title="Reload incidents now"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+      </div>
+
+      <!-- QFS -->
+      <div class="layer-group">
+        <div class="layer-group__title label">Queensland Fire Department</div>
+
+        <div class="layer" id="row-qfs">
+          <label class="layer__row">
+            <span class="swatch swatch--glow" style="--swatch: var(--fire)"></span>
+            <span class="layer__name">Incidents<span class="layer__sub">Live from QFD, refreshed every 5 min</span></span>
+            <span class="switch"><input type="checkbox" id="tog-qfs" checked><span class="switch__track"></span></span>
+          </label>
+          <div class="layer__extra">
+            <div class="seg" id="seg-qfs-colour" role="group" aria-label="Colour incidents by">
+              <button data-value="responding" aria-pressed="true">All alike</button>
+              <button data-value="type" aria-pressed="false">By type</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="layer is-off" id="row-qfs-wind">
+          <label class="layer__row">
+            <span class="swatch swatch--cone" style="--swatch: var(--water)"></span>
+            <span class="layer__name">Wind &amp; embers<span class="layer__sub">Wind at each fire, and where embers may land</span></span>
+            <span class="switch"><input type="checkbox" id="tog-qfs-wind"><span class="switch__track"></span></span>
+          </label>
+        </div>
+
+        <div class="layer">
+          <div class="layer__row layer__row--plain">
+            <span class="swatch swatch--dash" style="--swatch: var(--soil-live)"></span>
+            <span class="layer__name">Distance to towers<span class="layer__sub">Lines to incidents within</span></span>
+            <span></span>
+          </div>
+          <div class="layer__extra">
+            <div class="seg" id="seg-qfs-dist" role="group" aria-label="Show distances to incidents within">
+              <button data-value="0" aria-pressed="true">Off</button>
+              <button data-value="10000" aria-pressed="false">10 km</button>
+              <button data-value="30000" aria-pressed="false">30 km</button>
+              <button data-value="50000" aria-pressed="false">50 km</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NASA -->
+      <div class="layer-group">
+        <div class="layer-group__title label">NASA satellites</div>
+
+        <div class="layer is-off" id="row-firms">
+          <label class="layer__row">
+            <span class="swatch swatch--dot" style="--swatch: #ff8a1f"></span>
+            <span class="layer__name">Heat hotspots<span class="layer__sub" id="firms-sub">Spotted from orbit, last 48 h</span></span>
+            <span class="switch"><input type="checkbox" id="tog-firms"><span class="switch__track"></span></span>
+          </label>
+        </div>
+
+        <div class="layer is-off" id="row-nasa-wind">
+          <label class="layer__row">
+            <span class="swatch swatch--cone" style="--swatch: var(--warn)"></span>
+            <span class="layer__name">Wind &amp; embers<span class="layer__sub">Wind at each hotspot area</span></span>
+            <span class="switch"><input type="checkbox" id="tog-nasa-wind"><span class="switch__track"></span></span>
+          </label>
+        </div>
+
+        <div class="layer">
+          <div class="layer__row layer__row--plain">
+            <span class="swatch swatch--dash" style="--swatch: var(--warn)"></span>
+            <span class="layer__name">Distance to towers<span class="layer__sub">Lines to hotspots within</span></span>
+            <span></span>
+          </div>
+          <div class="layer__extra">
+            <div class="seg" id="seg-nasa-dist" role="group" aria-label="Show distances to hotspots within">
+              <button data-value="0" aria-pressed="true">Off</button>
+              <button data-value="10000" aria-pressed="false">10 km</button>
+              <button data-value="30000" aria-pressed="false">30 km</button>
+              <button data-value="50000" aria-pressed="false">50 km</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Map -->
+      <div class="layer-group">
+        <div class="layer-group__title label">Map</div>
+        <div class="layer">
+          <div class="layer__row layer__row--plain">
+            <span class="swatch swatch--image"></span>
+            <span class="layer__name">Base map<span class="layer__sub" id="base-sub">Queensland aerial photos</span></span>
+            <span></span>
+          </div>
+          <div class="layer__extra">
+            <div class="seg" id="seg-base" role="group" aria-label="Base map">
+              <button data-value="qld" aria-pressed="true">QLD photo</button>
+              <button data-value="esri" aria-pressed="false">World photo</button>
+              <button data-value="streets" aria-pressed="false">Streets</button>
+            </div>
+          </div>
+        </div>
+        <div class="layer" id="row-relief">
+          <label class="layer__row">
+            <span class="swatch swatch--relief"></span>
+            <span class="layer__name">Relief shading<span class="layer__sub">Hills lit from the north-west</span></span>
+            <span class="switch"><input type="checkbox" id="tog-relief" checked><span class="switch__track"></span></span>
+          </label>
+        </div>
+      </div>
+
+      <hr class="divider">
+
+      <!-- Watchtowers -->
+      <details class="section" id="towers-section" open>
+        <summary>Watchtowers</summary>
+        <div class="section__body">
+          <p>Mark the places that matter to you (home, family, work) and get a warning when a fire or its embers come close.</p>
+          <div class="btn-row">
+            <button class="btn" id="btn-add-tower" aria-pressed="false"><svg aria-hidden="true"><use href="#i-tower"/></svg>Add on map</button>
+            <button class="btn" id="btn-gps"><svg aria-hidden="true"><use href="#i-locate"/></svg>At my location</button>
+          </div>
+          <div id="tower-list" style="margin-top:10px"></div>
+        </div>
+      </details>
+
+      <details class="section">
+        <summary>Legend</summary>
+        <div class="section__body" id="legend"></div>
+      </details>
+
+      <details class="section">
+        <summary>How to read this map</summary>
+        <div class="section__body">
+          <p><strong>3D view.</strong> Tap the mountain button to tilt the map and raise the land. Drag with two fingers (or right-drag) to tilt and turn. Pick a fire from the list to fly to it.</p>
+          <p><strong>Flames</strong> are fires QFD is responding to. Big, bright flames are <strong>Going</strong>; smaller, calmer ones are being patrolled or are planned burns.</p>
+          <p><strong>Wind arrows</strong> start at a fire and point the way the wind is blowing, which is where embers are carried. The label gives where the wind comes <em>from</em>, as forecasts do (a north-westerly blows toward the south-east).</p>
+          <p><strong>Ember cones.</strong> Wind wavers, so embers fan out. The shaded cone reaches about as far as the wind travels in an hour. It is a guide, not a hard edge. Embers can start spot fires well ahead of a fire, and most homes lost to bushfire are set alight by embers.</p>
+          <p>If a watchtower is inside a cone you'll see an <strong>ember zone</strong> warning. That is a good time to have someone at the property or start preparing it.</p>
+          <p><strong>Satellite hotspots</strong> are heat seen from orbit. They can show a fire before it is reported, but they are not confirmed fires.</p>
+          <p><strong>Photos</strong> help judge what a fire may move through, but rural photos can be dated or out of season. The country may be drier than it looks.</p>
+          <p>Wind: Open-Meteo. Incidents: Queensland Fire Department (ESCAD). Hotspots: NASA FIRMS. Terrain: Mapzen tiles on AWS. This map is a guide only. In an emergency call 000 and follow official warnings.</p>
+        </div>
+      </details>
+    </div>
+  </aside>
+  <div class="rail rail--left">
+    <button class="icon-btn" id="expand-left" aria-label="Show layers panel" title="Layers"><svg aria-hidden="true"><use href="#i-layers"/></svg></button>
+  </div>
+
+  <!-- ============================================================ right panel: incidents / details -->
+  <aside class="panel panel--right" id="panel-right" aria-label="Incidents and details">
+    <div class="panel__head" id="right-head">
+      <div style="flex:1;min-width:0">
+        <h2 id="right-title">Incidents</h2>
+        <div class="chips" id="right-chips"></div>
+      </div>
+      <button class="icon-btn" id="collapse-right" aria-label="Hide incidents panel" title="Hide panel"><svg aria-hidden="true"><use href="#i-right"/></svg></button>
+    </div>
+    <div class="panel__body" id="right-body"></div>
+  </aside>
+  <div class="rail rail--right">
+    <button class="icon-btn" id="expand-right" aria-label="Show incidents panel" title="Incidents"><svg aria-hidden="true"><use href="#i-list"/></svg></button>
+  </div>
+
+  <!-- ============================================================ map tools -->
+  <div class="map-tools" role="toolbar" aria-label="Map tools">
+    <button class="icon-btn" id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <button class="icon-btn" id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg aria-hidden="true"><use href="#i-minus"/></svg></button>
+    <hr>
+    <button class="icon-btn" id="view-home" aria-label="Back to Warwick and the Southern Downs" title="Southern Downs"><svg aria-hidden="true"><use href="#i-home"/></svg></button>
+    <button class="icon-btn" id="view-qld" aria-label="Show all of Queensland" title="All of Queensland"><svg aria-hidden="true"><use href="#i-globe"/></svg></button>
+    <button class="icon-btn" id="reset-north" aria-label="Reset to north up and flat" title="North up"><svg aria-hidden="true" id="compass-icon"><use href="#i-compass"/></svg></button>
+    <hr>
+    <button class="icon-btn" id="place-tower" aria-pressed="false" aria-label="Place a watchtower: tap the map" title="Place watchtower"><svg aria-hidden="true"><use href="#i-tower"/></svg></button>
+    <button class="icon-btn" id="terrain-3d" aria-pressed="false" aria-label="3D terrain" title="3D terrain"><svg aria-hidden="true"><use href="#i-terrain"/></svg></button>
+  </div>
+
+  <div class="top-stack">
+    <div class="banner" id="data-status" role="status"></div>
+    <div class="warnings" id="warnings" aria-live="polite"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module">
+    import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs';
+
+    // ================================================================ settings
+
+    // The map opens flat over Warwick and the Southern Downs.
+    const HOME = { center: [152.0352, -28.2152], zoom: 10 };
+    const QLD_BOUNDS = [[137.9, -29.3], [153.7, -10.0]];
+
+    const TERRAIN_EXAGGERATION = 1.5;
+    const PITCH_3D = 58;
+
+    // Incident refresh. A failed refresh keeps the last good data on the map
+    // and tries again sooner; anything older than STALE_MS is flagged.
+    const REFRESH_MS = 5 * 60 * 1000;
+    const RETRY_MS = 60 * 1000;
+    const STALE_MS = 12 * 60 * 1000;
+
+    // Ember cone. Wind never holds one exact direction, so embers fan out
+    // either side of it; 25° each way is a middle-of-the-road allowance.
+    // Right beside the fire the cone is narrow, so anything this close to its
+    // centre line also counts.
+    const EMBER_CONE_HALF_ANGLE = 25;   // degrees either side of downwind
+    const EMBER_SHAFT_BUFFER = 3000;    // metres
+    const FIRE_ALERT_RADIUS = 10000;    // metres
+
+    const ESCAD_URL = 'https://services1.arcgis.com/vkTwD8kHw2woKBqV/arcgis/rest/services/' +
+      'ESCAD_Current_Incidents_Public/FeatureServer/0/query?outFields=*&where=1%3D1&f=geojson';
+
+    const FIRMS_KEY = '577b0590cbd4f45bb0cfdbfbca871a11';
+    const FIRMS_BBOX = '138,-29.5,154,-9.5';
+    // Tried in order until one has data. Suomi-NPP went quiet in late 2026,
+    // so the newer NOAA-21 and NOAA-20 passes come first; MODIS is coarser.
+    const FIRMS_SOURCES = [
+      { id: 'VIIRS_NOAA21_NRT', name: 'NOAA-21 VIIRS' },
+      { id: 'VIIRS_NOAA20_NRT', name: 'NOAA-20 VIIRS' },
+      { id: 'VIIRS_SNPP_NRT', name: 'Suomi-NPP VIIRS' },
+      { id: 'MODIS_NRT', name: 'MODIS (Terra/Aqua)' },
+    ];
+
+    const OPEN_METEO_URL = 'https://api.open-meteo.com/v1/forecast';
+    const WIND_BATCH_SIZE = 100;     // locations per request (the API allows 1000)
+    const WIND_TIMEOUT_MS = 20000;
+
+    const STORAGE_TOWERS = 'bushfire3d_watchtowers';
+    const STORAGE_COUNTER = 'bushfire3d_watchtower_counter';
+
+    // Colours. Fire owns the strongest colour on the page.
+    const COLOURS = {
+      fire: '#ff6a2b',
+      wind: '#4fd1e8',
+      nasaWind: '#f2b84b',
+      nasaDistance: '#f2b84b',
+      hotspot: { h: '#ff3b30', n: '#ff8a1f', l: '#ffd23f' },
+    };
+    const CATEGORIES = {
+      bush:      { label: 'Bush or grass fire', colour: '#ff5b2e' },
+      structure: { label: 'Structure fire',     colour: '#ffa13a' },
+      planned:   { label: 'Permitted burn',     colour: '#d9b26a' },
+      rescue:    { label: 'Rescue',             colour: '#5fb0ff' },
+      hazmat:    { label: 'Hazardous material', colour: '#a8d14a' },
+      vehicle:   { label: 'Vehicle or crash',   colour: '#c58bff' },
+      other:     { label: 'Other',              colour: '#9aa8a2' },
+    };
+    const TOWER_COLOURS = ['#3fbf6a', '#7ddc9c', '#2fa35a', '#a6e8b9', '#57c97f', '#1f8c4a', '#8fd86a', '#4fd1a0', '#b4e07a', '#66b884'];
+
+    const BASEMAPS = {
+      qld: {
+        label: 'Queensland aerial photos',
+        tiles: ['https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer/tile/{z}/{y}/{x}'],
+        maxzoom: 20, dim: true,
+        attribution: 'Imagery © State of Queensland',
+      },
+      esri: {
+        label: 'Esri world imagery',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 19, dim: true,
+        attribution: 'Imagery © Esri, Maxar, Earthstar Geographics',
+      },
+      streets: {
+        label: 'Streets (dark)',
+        tiles: ['a', 'b', 'c', 'd'].map((s) => `https://${s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png`),
+        maxzoom: 19, dim: false,
+        attribution: '© OpenStreetMap contributors © CARTO',
+      },
+    };
+
+    // Free global terrain tiles (AWS Open Data, "terrarium" encoding): the
+    // same source the ponds model uses for 3D outside its LiDAR area.
+    const TERRARIUM = {
+      type: 'raster-dem',
+      tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+      encoding: 'terrarium', tileSize: 256, maxzoom: 15,
+      attribution: 'Terrain: Mapzen tiles on AWS Open Data',
+    };
+
+    // ================================================================ state
+
+    let map;
+    const state = {
+      incidents: [],          // [{ id, lngLat, props, category, isFire, going }]
+      incidentCount: 0,
+      lastIncidentLoad: null, // Date of the last good load
+      incidentLoadError: null,
+      incidentLoading: false,
+      refreshTimer: null,
+
+      qfsVisible: true,
+      qfsColour: 'responding', // or 'type'
+      qfsWind: false,
+      qfsDistance: 0,          // metres, 0 = off
+      fireWind: {},            // incident id -> { windSpeed, windDirection }
+
+      firmsOn: false,
+      firmsLoaded: false,
+      firmsSourceName: '',
+      hotspots: [],            // [{ lngLat, props }]
+      nasaWind: false,
+      nasaWindData: {},        // hotspot index -> { windSpeed, windDirection }
+      nasaDistance: 0,
+
+      towers: [],              // [{ id, name, lngLat, colour, notes }]
+      towerCounter: 0,
+      placing: false,
+
+      basemap: 'qld',
+      relief: true,
+      terrain3d: false,
+
+      listFilter: 'all',       // all | fires | going
+      selected: null,          // { kind: 'fire' | 'hotspot' | 'tower', id }
+      weatherCache: {},        // incident id -> { at, data }
+    };
+    const fireMarkers = new Map();   // incident id -> maplibregl.Marker
+
+    // The flame drawn inline in each marker (not via <use>), so CSS can
+    // flicker its inner core separately.
+    const FLAME_SVG = '<svg class="flame" viewBox="0 0 24 32" aria-hidden="true">' +
+      '<path class="flame__outer" d="M12 1c2.2 6.3 8.6 9.8 8.6 17.6C20.6 25 16.8 31 12 31S3.4 25 3.4 18.6c0-4.6 2.6-7.3 4.3-10.9 1.1 2.8 2.4 4.3 4.3 5C12 8.5 10.9 5 12 1Z"/>' +
+      '<path class="flame__inner" d="M12 15c1.5 3.9 4.6 5.6 4.6 9.6 0 3.6-2 5.6-4.6 5.6s-4.6-2-4.6-5.6c0-3 2.6-4.8 4.6-9.6Z"/></svg>';
+    const towerMarkers = new Map();  // tower id -> maplibregl.Marker
+
+    const $ = (sel) => document.querySelector(sel);
+
+    // ================================================================ small helpers
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function titleCase(text) {
+      return String(text || '').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+
+    function formatDistance(metres) {
+      return metres >= 1000 ? (Math.round(metres / 100) / 10) + ' km' : Math.round(metres) + ' m';
+    }
+
+    function compassPoint(degrees) {
+      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+      return dirs[Math.round(((degrees % 360) + 360) % 360 / 22.5) % 16];
+    }
+
+    function formatClock(date) {
+      return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    }
+
+    function describeAge(ms) {
+      const mins = Math.floor(ms / 60000);
+      if (mins < 1) return 'just now';
+      if (mins < 60) return mins + ' min ago';
+      return Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min ago';
+    }
+
+    // ESCAD times are milliseconds since 1970 (sometimes strings); show them in QLD time.
+    function formatQldTime(value) {
+      if (value == null || value === '') return null;
+      const d = new Date(value);
+      if (isNaN(d)) return String(value);
+      return d.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    }
+
+    // ================================================================ geometry (true distances on the globe)
+
+    const EARTH_RADIUS = 6371008.8; // metres
+    const toRad = (d) => d * Math.PI / 180;
+    const toDeg = (r) => r * 180 / Math.PI;
+
+    // Great-circle distance in metres between two [lon, lat] points.
+    function distanceMetres(a, b) {
+      const dLat = toRad(b[1] - a[1]);
+      const dLon = toRad(b[0] - a[0]);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLon / 2) ** 2;
+      return 2 * EARTH_RADIUS * Math.asin(Math.min(1, Math.sqrt(h)));
+    }
+
+    // Compass bearing (0 = north, 90 = east) from a to b.
+    function bearingDegrees(a, b) {
+      const φ1 = toRad(a[1]), φ2 = toRad(b[1]), Δλ = toRad(b[0] - a[0]);
+      const y = Math.sin(Δλ) * Math.cos(φ2);
+      const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+      return (toDeg(Math.atan2(y, x)) + 360) % 360;
+    }
+
+    // The point `metres` away from `origin` along compass bearing `bearing`.
+    function destination(origin, bearing, metres) {
+      const δ = metres / EARTH_RADIUS, θ = toRad(bearing);
+      const φ1 = toRad(origin[1]), λ1 = toRad(origin[0]);
+      const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+      const λ2 = λ1 + Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2));
+      return [((toDeg(λ2) + 540) % 360) - 180, toDeg(φ2)];
+    }
+
+    // Open-Meteo reports wind the weather-forecast way: the direction it blows
+    // FROM (a westerly is 270°). Embers travel the other way.
+    function downwindBearing(windFrom) {
+      return (windFrom + 180) % 360;
+    }
+
+    // Wind reach for the cone: about as far as the wind travels in an hour.
+    function emberReachMetres(windSpeedKmh) {
+      return windSpeedKmh * 1000;
+    }
+
+    // Outline of the ember cone: the fire, an arc either side of downwind, back to the fire.
+    function emberConeRing(origin, windFrom, length) {
+      const ring = [origin];
+      const steps = 12;
+      for (let i = 0; i <= steps; i++) {
+        const a = -EMBER_CONE_HALF_ANGLE + (2 * EMBER_CONE_HALF_ANGLE * i / steps);
+        ring.push(destination(origin, downwindBearing(windFrom + a), length));
+      }
+      ring.push(origin);
+      return ring;
+    }
+
+    // Is `point` in the ember zone of a fire at `fire`? That is: inside the
+    // shaded cone, or within EMBER_SHAFT_BUFFER of its centre line.
+    // wind: { windSpeed (km/h), windDirection (degrees, blowing from) }
+    function isInEmberZone(fire, wind, point) {
+      const length = emberReachMetres(wind.windSpeed);
+      const dist = distanceMetres(fire, point);
+
+      if (dist > 0 && dist <= length) {
+        const offAxis = Math.abs(((bearingDegrees(fire, point) - downwindBearing(wind.windDirection)) + 540) % 360 - 180);
+        if (offAxis <= EMBER_CONE_HALF_ANGLE) return true;
+      }
+
+      // Close to the centre line? Over these distances (tens of km) a flat
+      // east/north grid in metres around the fire is plenty accurate.
+      const kx = EARTH_RADIUS * toRad(1) * Math.cos(toRad(fire[1]));
+      const ky = EARTH_RADIUS * toRad(1);
+      const px = (point[0] - fire[0]) * kx, py = (point[1] - fire[1]) * ky;
+      const θ = toRad(downwindBearing(wind.windDirection));
+      const ex = length * Math.sin(θ), ey = length * Math.cos(θ);
+      const segLenSq = ex * ex + ey * ey;
+      const t = segLenSq > 0 ? Math.max(0, Math.min(1, (px * ex + py * ey) / segLenSq)) : 0;
+      return Math.hypot(px - t * ex, py - t * ey) <= EMBER_SHAFT_BUFFER;
+    }
+
+    // ================================================================ incident wording and categories
+
+    // ESCAD publishes the incident category as GroupedType, but the feed has
+    // renamed fields before. Check the likely aliases so a rename upstream
+    // doesn't quietly switch every arrow and alert off.
+    function incidentTypeText(props) {
+      if (!props) return '';
+      const keys = ['GroupedType', 'groupedType', 'GroupedTypeDescription', 'IncidentType', 'incidentType',
+        'Type', 'type', 'WebHeadline', 'Headline', 'headline'];
+      for (const k of keys) {
+        if (typeof props[k] === 'string' && props[k] !== '') return props[k];
+      }
+      return '';
+    }
+
+    // Fire-type incidents get flames, wind arrows and FIRE ALERTs.
+    function isFireIncident(props) {
+      const t = incidentTypeText(props).toLowerCase();
+      return /bush|grass|vegetation|structure|building|fire/.test(t);
+    }
+
+    function incidentCategory(props) {
+      const t = incidentTypeText(props).toLowerCase();
+      if (/permitted|planned|hazard reduction|burn off/.test(t)) return 'planned';
+      if (/bush|grass|vegetation/.test(t)) return 'bush';
+      if (/structure|building/.test(t)) return 'structure';
+      if (/rescue/.test(t)) return 'rescue';
+      if (/hazmat|chemical/.test(t)) return 'hazmat';
+      if (/vehicle|motor|crash|accident/.test(t)) return 'vehicle';
+      return 'other';
+    }
+
+    // "FIRE VEGETATION" -> "Vegetation fire", "RESCUE ROAD CRASH" -> "Road crash rescue"
+    function typeLabel(props) {
+      const raw = incidentTypeText(props);
+      if (!raw) return 'Incident';
+      let t = raw.replace(/_/g, ' ').trim().toLowerCase().replace(/ all$/, '');
+      if (t === 'hazmat') return 'Hazardous materials';
+      let m = t.match(/^fire (.+)$/);
+      if (m) t = /burn/.test(m[1]) ? m[1] : m[1] + ' fire';
+      else if ((m = t.match(/^rescue (.+)$/))) t = m[1] + ' rescue';
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+
+    function incidentPlace(props) {
+      const locality = titleCase(props.Locality || props.LocalityName || '');
+      let street = props.Location || props.Suburb || '';
+      if (/^unknown$/i.test(street)) street = '';
+      street = titleCase(street);
+      if (locality && street) return street + ', ' + locality;
+      return locality || street || 'Location not given';
+    }
+
+    function incidentRegion(props) {
+      return String(props.Jurisdiction || '').replace(/^\d+\s*/, '');
+    }
+
+    function statusInfo(props) {
+      const raw = props.CurrentStatus || props.StatusText || props.Status || '';
+      const table = {
+        'going':            { text: 'Going',            tone: 'fire',   detail: 'Active, crews responding' },
+        'out of control':   { text: 'Out of control',   tone: 'fire',   detail: 'Not yet contained' },
+        'being controlled': { text: 'Being controlled', tone: 'warn',   detail: 'Crews working to control it' },
+        'patrolled':        { text: 'Patrolled',        tone: 'warn',   detail: 'Being monitored' },
+        'responded':        { text: 'Responded',        tone: 'warn',   detail: 'Crews have responded' },
+        'controlled':       { text: 'Controlled',       tone: 'live',   detail: 'Under control' },
+        'contained':        { text: 'Contained',        tone: 'live',   detail: 'Contained' },
+        'completed':        { text: 'Resolved',         tone: 'live',   detail: 'Resolved' },
+      };
+      return table[raw.toLowerCase()] || { text: raw || 'Unknown', tone: '', detail: raw || 'Status not given' };
+    }
+
+    function isGoing(props) {
+      return /going|out of control/i.test(props.CurrentStatus || props.StatusText || props.Status || '');
+    }
+
+    function incidentColour(inc) {
+      return state.qfsColour === 'type' ? CATEGORIES[inc.category].colour : COLOURS.fire;
+    }
+
+    function towerColour(index) {
+      return TOWER_COLOURS[index % TOWER_COLOURS.length];
+    }
+
+    // ================================================================ toast, banner
+
+    let toastTimer = null;
+    // ms = 0 keeps it up until replaced or hidden.
+    function showToast(message, kind = '', ms = 2600) {
+      const el = $('#toast');
+      el.textContent = message;
+      el.className = 'toast show' + (kind ? ' toast--' + kind : '');
+      clearTimeout(toastTimer);
+      if (ms > 0) toastTimer = setTimeout(hideToast, ms);
+      return el;
+    }
+    function hideToast() {
+      clearTimeout(toastTimer);
+      $('#toast').className = 'toast';
+    }
+
+    // The banner at the top of the map: hidden while data is fresh; says
+    // plainly when incidents are missing or old, with a Retry button.
+    function updateDataStatus() {
+      const el = $('#data-status');
+      const last = state.lastIncidentLoad;
+      const age = last ? Date.now() - last.getTime() : 0;
+      let msg = '', bad = false;
+
+      if (!last && state.incidentLoadError) {
+        bad = true;
+        msg = 'Couldn\'t load QFD incidents (' + state.incidentLoadError + '). Fires may be missing from this map. Retrying automatically.';
+      } else if (state.incidentLoadError) {
+        bad = age > STALE_MS;
+        msg = 'Couldn\'t refresh QFD incidents (' + state.incidentLoadError + '). Showing incidents from ' +
+          formatClock(last) + ' (' + describeAge(age) + '). Retrying automatically.';
+      } else if (last && age > STALE_MS) {
+        msg = 'Incidents are from ' + formatClock(last) + ' (' + describeAge(age) + ')' + (state.incidentLoading ? ', refreshing…' : '.');
+      }
+
+      $('#last-update').textContent = state.incidentLoading && !last ? 'Loading incidents…'
+        : last ? 'Updated ' + formatClock(last) + (state.incidentLoading ? ' · refreshing…' : '')
+        : 'No incident data yet';
+
+      el.textContent = '';
+      if (!msg) { el.className = 'banner'; return; }
+      el.className = 'banner show' + (bad ? ' banner--bad' : '');
+      el.appendChild(document.createTextNode(msg));
+      if (!state.incidentLoading) {
+        const btn = document.createElement('button');
+        btn.className = 'btn btn--small';
+        btn.textContent = 'Retry now';
+        btn.onclick = loadIncidents;
+        el.appendChild(btn);
+      }
+    }
+
+    // ================================================================ map setup
+
+    function framePadding() {
+      const w = window.innerWidth;
+      if (w <= 720) return { top: 70, bottom: 110, left: 30, right: 60 };
+      const cs = getComputedStyle(document.documentElement);
+      const px = (v) => parseFloat(cs.getPropertyValue(v)) || 0;
+      const left = document.body.classList.contains('left-collapsed') ? 80 : px('--left-w') + 40;
+      const right = document.body.classList.contains('right-collapsed') ? 120 : px('--right-w') + 90;
+      return { top: 50, bottom: 50, left, right };
+    }
+
+    function createMap() {
+      map = new maplibregl.Map({
+        container: 'map',
+        style: {
+          version: 8,
+          sources: {},
+          layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#0d1110' } }],
+        },
+        center: HOME.center,
+        zoom: HOME.zoom,
+        maxPitch: 75,
+        maxBounds: [[128, -35], [162, -4]],
+        attributionControl: { compact: true },
+        dragRotate: true,
+        pitchWithRotate: true,
+      });
+      map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
+      map.on('load', onMapLoad);
+      map.on('rotate', () => { $('#compass-icon').style.transform = `rotate(${-map.getBearing()}deg)`; });
+      // Flames and towers are HTML markers, and MapLibre only re-places them
+      // when the camera moves. But in 3D the land under them keeps changing
+      // after the camera stops: finer terrain tiles arrive, and the camera
+      // settles onto the new height of the ground at the centre (without a
+      // "move" event). Without this the flames float away from their glow.
+      let markerHeightTimer = null;
+      let lastCentreElevation = null;
+      const restandMarkers = () => {
+        fireMarkers.forEach((m) => m.setLngLat(m.getLngLat()));
+        towerMarkers.forEach((m) => m.setLngLat(m.getLngLat()));
+      };
+      map.on('sourcedata', (e) => {
+        if (e.sourceId !== 'dem' || !e.tile || !state.terrain3d) return;
+        clearTimeout(markerHeightTimer);
+        markerHeightTimer = setTimeout(restandMarkers, 200);
+      });
+      map.on('render', () => {
+        if (!state.terrain3d || map.isMoving()) return;
+        const elevation = map.getCenterElevation();
+        if (elevation === lastCentreElevation) return;
+        lastCentreElevation = elevation;
+        restandMarkers();
+      });
+    }
+
+    // The QLD photo service has gaps (remote areas at close zoom answer 404),
+    // so Esri imagery sits underneath it to fill them.
+    function baseVisible(key) {
+      return key === state.basemap || (state.basemap === 'qld' && key === 'esri');
+    }
+
+    function addBaseLayers() {
+      // drawn in this order: esri, qld, streets
+      for (const key of ['esri', 'qld', 'streets']) {
+        const b = BASEMAPS[key];
+        map.addSource('base-' + key, { type: 'raster', tiles: b.tiles, tileSize: 256, maxzoom: b.maxzoom, attribution: b.attribution });
+        map.addLayer({
+          id: 'base-' + key, type: 'raster', source: 'base-' + key,
+          layout: { visibility: baseVisible(key) ? 'visible' : 'none' },
+          // dimmed and desaturated so the fires glow (same treatment as the ponds model)
+          paint: b.dim
+            ? { 'raster-saturation': -0.7, 'raster-brightness-min': 0, 'raster-brightness-max': 0.55, 'raster-contrast': 0.05, 'raster-fade-duration': 250 }
+            : { 'raster-fade-duration': 250 },
+        });
+      }
+
+      // Separate DEM sources for shading and 3D, as MapLibre recommends.
+      map.addSource('dem-shade', { ...TERRARIUM });
+      map.addSource('dem', { ...TERRARIUM });
+      map.addLayer({
+        id: 'relief', type: 'hillshade', source: 'dem-shade',
+        layout: { visibility: state.relief ? 'visible' : 'none' },
+        paint: {
+          'hillshade-exaggeration': 0.35,
+          'hillshade-shadow-color': '#000000',
+          'hillshade-highlight-color': '#c9d4cf',
+          'hillshade-accent-color': '#0d1110',
+        },
+      });
+    }
+
+    // Data layers, bottom to top: hotspots, wind, distances, incident glow.
+    // Circles lie flat on the ground ('map' pitch alignment), so in 3D they
+    // drape over the hills like heat on the land.
+    function addDataLayers() {
+      const empty = { type: 'FeatureCollection', features: [] };
+      for (const id of ['hotspots', 'wind', 'distance', 'incidents']) map.addSource(id, { type: 'geojson', data: empty });
+
+      // NASA hotspots: a soft heat glow and a bright core
+      map.addLayer({
+        id: 'hotspot-glow', type: 'circle', source: 'hotspots', layout: { visibility: 'none' },
+        paint: {
+          'circle-color': ['get', 'colour'],
+          'circle-radius': ['interpolate', ['exponential', 1.6], ['zoom'], 5, 3, 9, 8, 13, 26, 16, 60],
+          'circle-blur': 1,
+          'circle-opacity': 0.5,
+          'circle-pitch-alignment': 'map',
+        },
+      });
+      map.addLayer({
+        id: 'hotspot-core', type: 'circle', source: 'hotspots', layout: { visibility: 'none' },
+        paint: {
+          'circle-color': ['get', 'colour'],
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 1.4, 10, 3.5, 14, 7],
+          'circle-opacity': 0.95,
+          'circle-stroke-color': 'rgba(255,255,255,0.65)',
+          'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 0, 11, 1],
+          'circle-pitch-alignment': 'map',
+        },
+      });
+
+      // Wind: ember cone, centre line, arrowhead and label
+      map.addLayer({ id: 'wind-cone', type: 'fill', source: 'wind', filter: ['==', ['get', 'kind'], 'cone'],
+        paint: { 'fill-color': ['get', 'colour'], 'fill-opacity': 0.14 } });
+      map.addLayer({ id: 'wind-cone-edge', type: 'line', source: 'wind', filter: ['==', ['get', 'kind'], 'cone'],
+        paint: { 'line-color': ['get', 'colour'], 'line-opacity': 0.6, 'line-width': 1.4, 'line-dasharray': [3, 3] } });
+      map.addLayer({ id: 'wind-shaft', type: 'line', source: 'wind', filter: ['==', ['get', 'kind'], 'shaft'],
+        layout: { 'line-cap': 'round' },
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 3, 'line-opacity': 0.95 } });
+      map.addLayer({ id: 'wind-head', type: 'symbol', source: 'wind', filter: ['==', ['get', 'kind'], 'head'],
+        layout: {
+          'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'rotate'],
+          'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map',
+          'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        } });
+
+      // Distances from watchtowers
+      map.addLayer({ id: 'distance-line', type: 'line', source: 'distance', filter: ['==', ['get', 'kind'], 'line'],
+        paint: { 'line-color': ['get', 'colour'], 'line-width': 2, 'line-opacity': 0.9, 'line-dasharray': [2, 2] } });
+
+      // Incident heat on the ground (the flames themselves are HTML markers)
+      const size = ['case', ['get', 'going'], 1, ['get', 'planned'], 0.45, 0.65];
+      map.addLayer({
+        id: 'incident-glow', type: 'circle', source: 'incidents',
+        paint: {
+          'circle-color': ['get', 'colour'],
+          'circle-radius': ['interpolate', ['exponential', 1.6], ['zoom'],
+            5, ['*', 10, size], 10, ['*', 34, size], 14, ['*', 110, size], 17, ['*', 260, size]],
+          'circle-blur': 1,
+          'circle-opacity': 0.42,
+          'circle-pitch-alignment': 'map',
+        },
+      });
+      map.addLayer({
+        id: 'incident-core', type: 'circle', source: 'incidents',
+        paint: {
+          'circle-color': '#ffd27a',
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, ['*', 2, size], 12, ['*', 6, size], 16, ['*', 12, size]],
+          'circle-blur': 0.6,
+          'circle-opacity': ['case', ['get', 'isFire'], 0.85, 0],
+          'circle-pitch-alignment': 'map',
+        },
+      });
+
+      // Labels last so they sit above everything (drawn as small images, so
+      // no font files are needed)
+      for (const [id, src] of [['wind-label', 'wind'], ['distance-label', 'distance']]) {
+        map.addLayer({ id, type: 'symbol', source: src, filter: ['==', ['get', 'kind'], 'label'],
+          layout: {
+            'icon-image': ['get', 'icon'],
+            'icon-anchor': id === 'wind-label' ? 'bottom' : 'center',
+            // (GeoJSON properties can't carry arrays, so the lift is a number)
+            'icon-offset': id === 'wind-label'
+              ? ['match', ['get', 'lift'], 52, ['literal', [0, -52]], 40, ['literal', [0, -40]], ['literal', [0, -12]]]
+              : ['literal', [0, 0]],
+            'icon-allow-overlap': false,
+            'icon-padding': 2,
+          } });
+      }
+    }
+
+    // ---------------------------------------------------------------- label and arrow images
+
+    // Wind and distance labels are drawn once into a small canvas each and
+    // handed to the map as images. That keeps the page free of font files,
+    // and MapLibre still hides labels that would overlap.
+    function labelImage(text, colour) {
+      const id = 'label|' + colour + '|' + text;
+      if (map.hasImage(id)) return id;
+      const ratio = Math.min(window.devicePixelRatio || 1, 3);
+      const font = '600 12px Inter, system-ui, sans-serif';
+      const c = document.createElement('canvas');
+      let ctx = c.getContext('2d');
+      ctx.font = font;
+      const w = Math.ceil(ctx.measureText(text).width) + 22;
+      const h = 22;
+      c.width = w * ratio;
+      c.height = h * ratio;
+      ctx = c.getContext('2d');
+      ctx.scale(ratio, ratio);
+      ctx.fillStyle = 'rgba(20, 26, 24, 0.92)';
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(0.75, 0.75, w - 1.5, h - 1.5, 9);
+      else ctx.rect(0.75, 0.75, w - 1.5, h - 1.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.arc(9, h / 2, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = font;
+      ctx.fillStyle = '#e8ece9';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 15, h / 2 + 0.5);
+      map.addImage(id, ctx.getImageData(0, 0, c.width, c.height), { pixelRatio: ratio });
+      return id;
+    }
+
+    // An arrowhead pointing north; the map turns it to face downwind.
+    function arrowImage(colour) {
+      const id = 'arrow|' + colour;
+      if (map.hasImage(id)) return id;
+      const ratio = Math.min(window.devicePixelRatio || 1, 3);
+      const s = 26;
+      const c = document.createElement('canvas');
+      c.width = c.height = s * ratio;
+      const ctx = c.getContext('2d');
+      ctx.scale(ratio, ratio);
+      ctx.fillStyle = colour;
+      ctx.strokeStyle = 'rgba(13, 17, 16, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s / 2, 2);
+      ctx.lineTo(s - 4, s - 4);
+      ctx.lineTo(s / 2, s - 9);
+      ctx.lineTo(4, s - 4);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.fill();
+      map.addImage(id, ctx.getImageData(0, 0, c.width, c.height), { pixelRatio: ratio });
+      return id;
+    }
+
+    // ================================================================ 3D and camera
+
+    function updateSky() {
+      if (typeof map.setSky !== 'function') return;
+      // a faint smoky warmth on the horizon
+      map.setSky({ 'sky-color': '#0d1110', 'horizon-color': '#1c1613', 'fog-color': '#0d1110',
+        'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 });
+    }
+
+    function set3D(on, animate = true) {
+      state.terrain3d = on;
+      $('#terrain-3d').setAttribute('aria-pressed', String(on));
+      if (on) {
+        map.setTerrain({ source: 'dem', exaggeration: TERRAIN_EXAGGERATION });
+        updateSky();
+        if (animate) map.easeTo({ pitch: PITCH_3D, bearing: map.getBearing() || -20, duration: 1200 });
+      } else {
+        map.setTerrain(null);
+        if (animate) map.easeTo({ pitch: 0, duration: 800 });
+      }
+    }
+
+    // Fly to a point in 3D: the land rises and the camera swings in low.
+    function flyTo(lngLat, zoom = 13.2) {
+      if (!state.terrain3d) set3D(true, false);
+      const mobile = window.innerWidth <= 720;
+      if (mobile) setCollapsed('right', true);
+      map.flyTo({
+        center: lngLat,
+        zoom: mobile ? zoom - 0.6 : zoom,
+        pitch: 62,
+        bearing: Math.abs(map.getBearing()) > 1 ? map.getBearing() : -25,
+        padding: framePadding(),
+        duration: 2600,
+        essential: true,
+      });
+    }
+
+    // ================================================================ incidents (QFD ESCAD feed)
+
+    // The map keeps showing the last good incidents until a refresh actually
+    // succeeds: one dropped connection must never look like "no fires".
+    function loadIncidents() {
+      if (state.incidentLoading) return;
+      state.incidentLoading = true;
+      clearTimeout(state.refreshTimer);
+      updateDataStatus();
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+
+      fetch(ESCAD_URL, { signal: controller.signal })
+        .then((r) => { clearTimeout(timer); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then((data) => {
+          // ArcGIS reports many errors as an ordinary 200 reply with an
+          // "error" block and no features: that is not "zero incidents".
+          if (!data || data.error || !Array.isArray(data.features)) {
+            throw new Error((data && data.error && data.error.message) || 'unexpected reply');
+          }
+          processIncidents(data.features);
+          state.lastIncidentLoad = new Date();
+          state.incidentLoadError = null;
+          scheduleRefresh(REFRESH_MS);
+        })
+        .catch((err) => {
+          clearTimeout(timer);
+          state.incidentLoadError = err && err.name === 'AbortError' ? 'timed out' : ((err && err.message) || 'unknown error');
+          scheduleRefresh(RETRY_MS);
+        })
+        .then(() => {
+          state.incidentLoading = false;
+          updateDataStatus();
+          renderDetails();
+        });
+    }
+
+    function scheduleRefresh(ms) {
+      clearTimeout(state.refreshTimer);
+      state.refreshTimer = setTimeout(loadIncidents, ms);
+    }
+
+    function processIncidents(features) {
+      const list = [];
+      features.forEach((f, i) => {
+        const g = f.geometry;
+        if (!g || !Array.isArray(g.coordinates)) return;
+        // Points in practice; for anything else use its first coordinate pair.
+        let c = g.coordinates;
+        while (Array.isArray(c[0])) c = c[0];
+        const lng = Number(c[0]), lat = Number(c[1]);
+        if (!isFinite(lng) || !isFinite(lat)) return;
+        const props = f.properties || {};
+        list.push({
+          id: String(props.Master_Incident_Number || props.OBJECTID || 'incident-' + i),
+          lngLat: [lng, lat],
+          props,
+          category: incidentCategory(props),
+          isFire: isFireIncident(props),
+          going: isGoing(props),
+        });
+      });
+      state.incidents = list;
+      state.incidentCount = features.length;
+
+      // Wind readings belong to the previous set of incidents; fetch afresh.
+      state.fireWind = {};
+      if (state.selected && state.selected.kind === 'fire' && !list.some((x) => x.id === state.selected.id)) state.selected = null;
+
+      renderIncidents();
+      updateFigures();
+      drawDistances();
+      if (state.qfsWind) refreshQfsWind(); else drawWind();
+      updateWarnings();
+    }
+
+    // If not one incident looks like a fire, the feed's wording has probably
+    // changed; then treat every incident as relevant rather than go quiet.
+    function fireRelevantIncidents() {
+      const anyFire = state.incidents.some((x) => x.isFire);
+      return anyFire ? state.incidents.filter((x) => x.isFire) : state.incidents.slice();
+    }
+
+    function renderIncidents() {
+      if (!map.getSource('incidents')) return;
+      const features = state.qfsVisible ? state.incidents.map((inc) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: inc.lngLat },
+        properties: { id: inc.id, colour: incidentColour(inc), going: inc.going, planned: inc.category === 'planned', isFire: inc.isFire },
+      })) : [];
+      map.getSource('incidents').setData({ type: 'FeatureCollection', features });
+      renderFireMarkers();
+    }
+
+    function renderFireMarkers() {
+      fireMarkers.forEach((m) => m.remove());
+      fireMarkers.clear();
+      if (!state.qfsVisible) return;
+
+      for (const inc of state.incidents) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.style.setProperty('--c', incidentColour(inc));
+        el.setAttribute('aria-label', typeLabel(inc.props) + ', ' + statusInfo(inc.props).text + ', ' + incidentPlace(inc.props));
+        el.title = typeLabel(inc.props) + ' · ' + incidentPlace(inc.props);
+        let anchor = 'center';
+        if (inc.isFire) {
+          el.className = 'fire-marker' + (inc.category === 'planned' ? ' is-planned' : inc.going ? ' is-going' : ' is-quiet');
+          el.innerHTML = FLAME_SVG;
+          // fires should not flicker in step with each other
+          el.firstChild.style.animationDelay = (-Math.random() * 2).toFixed(2) + 's';
+          anchor = 'bottom';
+        } else {
+          el.className = 'incident-pin';
+        }
+        if (state.selected && state.selected.kind === 'fire' && state.selected.id === inc.id) el.classList.add('is-selected');
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (state.placing) { addTower([inc.lngLat[0], inc.lngLat[1]]); return; }
+          select('fire', inc.id);
+        });
+        const marker = new maplibregl.Marker({ element: el, anchor, opacityWhenCovered: '0.25' })
+          .setLngLat(inc.lngLat)
+          .addTo(map);
+        fireMarkers.set(inc.id, marker);
+      }
+    }
+
+    function markSelectedMarkers() {
+      fireMarkers.forEach((m, id) => m.getElement().classList.toggle('is-selected', !!state.selected && state.selected.kind === 'fire' && state.selected.id === id));
+      towerMarkers.forEach((m, id) => m.getElement().classList.toggle('is-selected', !!state.selected && state.selected.kind === 'tower' && state.selected.id === id));
+    }
+
+    function updateFigures() {
+      $('#fig-incidents').textContent = state.lastIncidentLoad || state.incidents.length ? state.incidentCount : '—';
+      $('#fig-going').textContent = state.lastIncidentLoad || state.incidents.length ? state.incidents.filter((x) => x.going).length : '—';
+      $('#fig-towers').textContent = state.towers.length;
+    }
+
+    // ================================================================ NASA hotspots
+
+    async function loadHotspots() {
+      showToast('Loading NASA satellite hotspots…', '', 0);
+      let lastError = null;
+      for (const src of FIRMS_SOURCES) {
+        const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${FIRMS_KEY}/${src.id}/${FIRMS_BBOX}/2`;
+        try {
+          const r = await fetch(url);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const text = await r.text();
+          const rows = parseFirmsCsv(text);
+          if (rows === null) throw new Error(text.trim().slice(0, 80) || 'unexpected reply');
+          if (rows.length === 0) continue; // nothing from this satellite: try the next
+          state.hotspots = rows;
+          state.firmsSourceName = src.name;
+          state.firmsLoaded = true;
+          $('#firms-sub').textContent = rows.length.toLocaleString() + ' from ' + src.name + ', last 48 h';
+          renderHotspots();
+          showToast('Loaded ' + rows.length.toLocaleString() + ' satellite hotspots (' + src.name + ').');
+          if (state.nasaDistance > 0) drawDistances();
+          if (state.nasaWind) refreshNasaWind();
+          return;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      if (lastError) showToast('Couldn\'t load satellite hotspots (' + lastError.message + ').', 'error', 6000);
+      else showToast('No satellite hotspots over Queensland in the last 2 days.', '', 4000);
+      state.firmsLoaded = true;
+    }
+
+    // FIRMS CSV -> [{ lngLat, props }]. Returns null if it isn't FIRMS CSV at all.
+    function parseFirmsCsv(text) {
+      const lines = text.trim().split(/\r?\n/);
+      const headers = lines[0].split(',');
+      if (headers.indexOf('latitude') === -1) return null;
+      const col = (row, name) => { const i = headers.indexOf(name); return i >= 0 ? row[i] : ''; };
+      const out = [];
+      for (let i = 1; i < lines.length; i++) {
+        const row = lines[i].split(',');
+        const lat = parseFloat(col(row, 'latitude'));
+        const lon = parseFloat(col(row, 'longitude'));
+        if (isNaN(lat) || isNaN(lon)) continue;
+        out.push({
+          lngLat: [lon, lat],
+          props: {
+            confidence: confidenceLevel(col(row, 'confidence')),
+            frp: col(row, 'frp'),
+            acq_date: col(row, 'acq_date'),
+            acq_time: col(row, 'acq_time'),
+            satellite: col(row, 'satellite'),
+            instrument: col(row, 'instrument'),
+            daynight: col(row, 'daynight'),
+          },
+        });
+      }
+      return out;
+    }
+
+    // VIIRS gives l / n / h; MODIS gives a percentage (NASA's bands: under 30
+    // is low, 80 and over is high).
+    function confidenceLevel(raw) {
+      const s = String(raw || '').trim().toLowerCase();
+      if (/^\d+(\.\d+)?$/.test(s)) {
+        const n = parseFloat(s);
+        return n >= 80 ? 'h' : n < 30 ? 'l' : 'n';
+      }
+      const c = s.charAt(0);
+      return c === 'h' || c === 'l' ? c : 'n';
+    }
+
+    function renderHotspots() {
+      if (!map.getSource('hotspots')) return;
+      const features = state.hotspots.map((h, i) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: h.lngLat },
+        properties: { index: i, colour: COLOURS.hotspot[h.props.confidence] },
+      }));
+      map.getSource('hotspots').setData({ type: 'FeatureCollection', features });
+      const vis = state.firmsOn ? 'visible' : 'none';
+      map.setLayoutProperty('hotspot-glow', 'visibility', vis);
+      map.setLayoutProperty('hotspot-core', 'visibility', vis);
+    }
+
+    // ================================================================ wind (Open-Meteo)
+
+    // Open-Meteo takes a list of coordinates in one request and answers with
+    // one result per location (an array, or a bare object for one location).
+    // Batching matters: one request per fire trips its rate limit, and a
+    // rate-limited reply is valid JSON with no "current" block.
+    //
+    // points: [{ key, lngLat }]; onDone(results, errorMessage)
+    // results: [{ key, windSpeed, windDirection }]
+    function fetchWindForPoints(points, onDone) {
+      if (points.length === 0) { onDone([], null); return; }
+      const batches = [];
+      for (let i = 0; i < points.length; i += WIND_BATCH_SIZE) batches.push(points.slice(i, i + WIND_BATCH_SIZE));
+
+      const results = [];
+      const errors = [];
+      const jobs = batches.map((batch) => {
+        const url = OPEN_METEO_URL +
+          '?latitude=' + batch.map((p) => p.lngLat[1].toFixed(4)).join(',') +
+          '&longitude=' + batch.map((p) => p.lngLat[0].toFixed(4)).join(',') +
+          '&current=wind_speed_10m,wind_direction_10m';
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), WIND_TIMEOUT_MS);
+
+        return fetch(url, { signal: controller.signal })
+          .then((r) => {
+            clearTimeout(timer);
+            // Read the body either way: refusals are explained in a JSON "reason".
+            return r.json().catch(() => null).then((body) => {
+              if (!r.ok || (body && body.error)) throw new Error((body && body.reason) || ('HTTP ' + r.status));
+              return body;
+            });
+          })
+          .then((body) => {
+            const list = Array.isArray(body) ? body : [body];
+            batch.forEach((p, idx) => {
+              const cur = list[idx] && list[idx].current;
+              if (!cur || typeof cur.wind_speed_10m !== 'number' || typeof cur.wind_direction_10m !== 'number') return;
+              results.push({ key: p.key, windSpeed: cur.wind_speed_10m, windDirection: cur.wind_direction_10m });
+            });
+          })
+          .catch((err) => {
+            clearTimeout(timer);
+            const text = err && err.name === 'AbortError' ? 'the weather service timed out' : (err && err.message) || 'unknown error';
+            errors.push(text.replace(/\.+$/, ''));
+          });
+      });
+
+      Promise.all(jobs).then(() => {
+        let msg = null;
+        if (results.length === 0 && errors.length > 0) msg = 'Couldn\'t load wind (' + errors[0] + ').';
+        else if (errors.length > 0) msg = 'Some wind readings are missing (' + errors[0] + ').';
+        onDone(results, msg);
+      });
+    }
+
+    function refreshQfsWind() {
+      if (!state.qfsWind || !state.qfsVisible) return;
+      const points = fireRelevantIncidents().map((inc) => ({ key: inc.id, lngLat: inc.lngLat }));
+      if (points.length === 0) { state.fireWind = {}; drawWind(); return; }
+      showToast('Loading wind for ' + points.length + ' fires…', '', 0);
+      fetchWindForPoints(points, (results, errMsg) => {
+        if (!state.qfsWind) return;
+        state.fireWind = {};
+        results.forEach((r) => { state.fireWind[r.key] = { windSpeed: r.windSpeed, windDirection: r.windDirection }; });
+        drawWind();
+        updateWarnings();
+        if (errMsg) showToast(errMsg, 'error', 6000);
+        else showToast(results.length + ' wind readings loaded.');
+      });
+    }
+
+    function refreshNasaWind() {
+      if (!state.nasaWind || !state.firmsOn || state.hotspots.length === 0) return;
+      // One reading per ~0.5° grid cell (~50 km), applied to every hotspot in it.
+      const cells = {};
+      state.hotspots.forEach((h, i) => {
+        const key = Math.round(h.lngLat[1] / 0.5) + ',' + Math.round(h.lngLat[0] / 0.5);
+        if (!cells[key]) cells[key] = { lngLat: h.lngLat, members: [] };
+        cells[key].members.push(i);
+      });
+      const points = Object.keys(cells).map((key) => ({ key, lngLat: cells[key].lngLat }));
+      showToast('Loading wind for ' + points.length + ' hotspot areas…', '', 0);
+      fetchWindForPoints(points, (results, errMsg) => {
+        if (!state.nasaWind) return;
+        state.nasaWindData = {};
+        results.forEach((r) => {
+          cells[r.key].members.forEach((i) => { state.nasaWindData[i] = { windSpeed: r.windSpeed, windDirection: r.windDirection }; });
+        });
+        drawWind();
+        updateWarnings();
+        if (errMsg) showToast(errMsg, 'error', 6000);
+        else showToast('Wind loaded for ' + results.length + ' hotspot areas.');
+      });
+    }
+
+    // labelLift: pixels to raise the label so it clears a flame marker
+    function windFeatures(origin, wind, colour, labelLift) {
+      const length = emberReachMetres(wind.windSpeed);
+      const toward = downwindBearing(wind.windDirection);
+      const tip = destination(origin, toward, length);
+      return [
+        { type: 'Feature', geometry: { type: 'Polygon', coordinates: [emberConeRing(origin, wind.windDirection, length)] }, properties: { kind: 'cone', colour } },
+        { type: 'Feature', geometry: { type: 'LineString', coordinates: [origin, tip] }, properties: { kind: 'shaft', colour } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: tip }, properties: { kind: 'head', icon: arrowImage(colour), rotate: toward } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: origin },
+          properties: { kind: 'label', lift: labelLift, icon: labelImage(Math.round(wind.windSpeed) + ' km/h from ' + compassPoint(wind.windDirection), colour) } },
+      ];
+    }
+
+    function drawWind() {
+      if (!map.getSource('wind')) return;
+      let features = [];
+
+      if (state.qfsWind && state.qfsVisible) {
+        for (const inc of state.incidents) {
+          const w = state.fireWind[inc.id];
+          if (w) features = features.concat(windFeatures(inc.lngLat, w, COLOURS.wind, inc.going ? 52 : 40));
+        }
+      }
+
+      // One fire often shows up as dozens of neighbouring hotspots, and dozens
+      // of see-through cones stack into a solid block. Draw one arrow per
+      // ~10 km patch; the ember warnings still check every hotspot.
+      if (state.nasaWind && state.firmsOn) {
+        const drawn = {};
+        Object.keys(state.nasaWindData).forEach((i) => {
+          const h = state.hotspots[i];
+          if (!h) return;
+          const patch = Math.round(h.lngLat[0] / 0.1) + ',' + Math.round(h.lngLat[1] / 0.1);
+          if (drawn[patch]) return;
+          drawn[patch] = true;
+          features = features.concat(windFeatures(h.lngLat, state.nasaWindData[i], COLOURS.nasaWind, 12));
+        });
+      }
+
+      map.getSource('wind').setData({ type: 'FeatureCollection', features });
+      updateLegend();
+    }
+
+    // ================================================================ distances from watchtowers
+
+    function distanceFeatures(from, to, colour) {
+      const d = distanceMetres(from, to);
+      const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      return [
+        { type: 'Feature', geometry: { type: 'LineString', coordinates: [from, to] }, properties: { kind: 'line', colour } },
+        { type: 'Feature', geometry: { type: 'Point', coordinates: mid }, properties: { kind: 'label', icon: labelImage(formatDistance(d), colour) } },
+      ];
+    }
+
+    function drawDistances() {
+      if (!map.getSource('distance')) return;
+      let features = [];
+      for (const t of state.towers) {
+        if (state.qfsDistance > 0 && state.qfsVisible) {
+          for (const inc of state.incidents) {
+            if (distanceMetres(t.lngLat, inc.lngLat) <= state.qfsDistance) features = features.concat(distanceFeatures(t.lngLat, inc.lngLat, t.colour));
+          }
+        }
+        if (state.nasaDistance > 0 && state.firmsOn) {
+          for (const h of state.hotspots) {
+            if (distanceMetres(t.lngLat, h.lngLat) <= state.nasaDistance) features = features.concat(distanceFeatures(t.lngLat, h.lngLat, COLOURS.nasaDistance));
+          }
+        }
+      }
+      map.getSource('distance').setData({ type: 'FeatureCollection', features });
+    }
+
+    // ================================================================ watchtowers
+
+    function saveTowers() {
+      try {
+        localStorage.setItem(STORAGE_TOWERS, JSON.stringify(state.towers.map((t) => ({ id: t.id, name: t.name, lngLat: t.lngLat, notes: t.notes || '' }))));
+        localStorage.setItem(STORAGE_COUNTER, String(state.towerCounter));
+      } catch (e) { /* private browsing: towers just won't persist */ }
+    }
+
+    function loadTowers() {
+      try {
+        const counter = parseInt(localStorage.getItem(STORAGE_COUNTER), 10);
+        if (!isNaN(counter)) state.towerCounter = counter;
+        const stored = JSON.parse(localStorage.getItem(STORAGE_TOWERS) || '[]');
+        stored.forEach((t, i) => {
+          if (!Array.isArray(t.lngLat) || !isFinite(t.lngLat[0]) || !isFinite(t.lngLat[1])) return;
+          const id = Number.isFinite(t.id) ? t.id : state.towerCounter++;
+          state.towers.push({ id, name: t.name || 'Watchtower ' + (i + 1), lngLat: t.lngLat, colour: towerColour(state.towers.length), notes: t.notes || '' });
+          state.towerCounter = Math.max(state.towerCounter, id + 1);
+        });
+      } catch (e) {
+        console.error('Could not read saved watchtowers:', e);
+      }
+      renderTowers();
+    }
+
+    function addTower(lngLat) {
+      const index = state.towers.length;
+      const tower = { id: state.towerCounter++, name: 'Watchtower ' + (index + 1), lngLat, colour: towerColour(index), notes: '' };
+      state.towers.push(tower);
+      saveTowers();
+      setPlacing(false);
+      renderTowers();
+      showToast(tower.name + ' placed. Tap it to add notes or rename it.', 'tower');
+      select('tower', tower.id);
+    }
+
+    function removeTower(id) {
+      state.towers = state.towers.filter((t) => t.id !== id);
+      state.towers.forEach((t, i) => { t.colour = towerColour(i); });
+      if (state.selected && state.selected.kind === 'tower' && state.selected.id === id) state.selected = null;
+      saveTowers();
+      renderTowers();
+      renderDetails();
+    }
+
+    function renameTower(id, name) {
+      const t = state.towers.find((x) => x.id === id);
+      if (!t) return;
+      t.name = name.trim() || 'Watchtower ' + (state.towers.indexOf(t) + 1);
+      saveTowers();
+      renderTowers();
+      if (state.selected && state.selected.kind === 'tower' && state.selected.id === id) $('#right-title').textContent = t.name;
+    }
+
+    // Everything that depends on the towers is redrawn together.
+    function renderTowers() {
+      towerMarkers.forEach((m) => m.remove());
+      towerMarkers.clear();
+      for (const t of state.towers) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'tower-marker';
+        el.style.setProperty('--c', t.colour);
+        el.title = t.name;
+        el.setAttribute('aria-label', 'Watchtower: ' + t.name);
+        el.innerHTML = '<span class="tower-marker__head"><svg aria-hidden="true"><use href="#i-tower"/></svg></span><span class="tower-marker__pole"></span>';
+        el.addEventListener('click', (e) => { e.stopPropagation(); select('tower', t.id); });
+        towerMarkers.set(t.id, new maplibregl.Marker({ element: el, anchor: 'bottom', opacityWhenCovered: '0.35' }).setLngLat(t.lngLat).addTo(map));
+      }
+      markSelectedMarkers();
+      renderTowerList();
+      updateFigures();
+      drawDistances();
+      updateWarnings();
+      updateLegend();
+      if (!state.selected) renderDetails(); // list distances depend on towers
+    }
+
+    function renderTowerList() {
+      const el = $('#tower-list');
+      if (state.towers.length === 0) {
+        el.innerHTML = '<p class="hint">No watchtowers yet.</p>';
+        return;
+      }
+      el.innerHTML = state.towers.map((t) =>
+        `<div class="tower-row" style="--c:${t.colour}">
+          <span class="tower-dot"></span>
+          <input type="text" value="${escapeHtml(t.name)}" data-tower="${t.id}" aria-label="Watchtower name" maxlength="40">
+          <button class="icon-btn" data-action="fly-tower" data-id="${t.id}" title="Fly to in 3D" aria-label="Fly to ${escapeHtml(t.name)}"><svg aria-hidden="true"><use href="#i-fly"/></svg></button>
+          <button class="icon-btn" data-action="remove-tower" data-id="${t.id}" title="Remove" aria-label="Remove ${escapeHtml(t.name)}"><svg aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </div>`).join('');
+    }
+
+    function setPlacing(on) {
+      state.placing = on;
+      $('#place-tower').setAttribute('aria-pressed', String(on));
+      $('#btn-add-tower').setAttribute('aria-pressed', String(on));
+      $('#map').classList.toggle('is-placing', on);
+      if (on) {
+        if (window.innerWidth <= 720) setCollapsed('left', true);
+        const t = showToast('Tap the map to place your watchtower.', 'tower', 0);
+        const cancel = document.createElement('button');
+        cancel.className = 'btn btn--small';
+        cancel.textContent = 'Cancel';
+        cancel.onclick = () => setPlacing(false);
+        t.appendChild(cancel);
+      } else {
+        hideToast();
+      }
+    }
+
+    function placeTowerAtGps() {
+      if (!navigator.geolocation) { showToast('This browser can\'t share your location.', 'error', 5000); return; }
+      const btn = $('#btn-gps');
+      btn.disabled = true;
+      showToast('Finding your location…', '', 0);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          btn.disabled = false;
+          const lngLat = [pos.coords.longitude, pos.coords.latitude];
+          addTower(lngLat);
+          map.flyTo({ center: lngLat, zoom: Math.max(map.getZoom(), 11), duration: 1200, padding: framePadding() });
+        },
+        (err) => {
+          btn.disabled = false;
+          let msg = 'Couldn\'t get your location. Please try again.';
+          if (err.code === 1) msg = 'Location access was denied. Allow it in your browser settings and try again.';
+          if (err.code === 3) msg = 'Finding your location took too long. Please try again.';
+          showToast(msg, 'error', 6000);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+      );
+    }
+
+    // ================================================================ warnings
+
+    function updateWarnings() {
+      const warnings = [];
+
+      if (state.qfsVisible) {
+        // Only fires raise a FIRE ALERT: crashes and rescues nearby would teach
+        // people to ignore it.
+        const relevant = fireRelevantIncidents();
+        for (const t of state.towers) {
+          for (const inc of relevant) {
+            const dist = distanceMetres(t.lngLat, inc.lngLat);
+            if (dist <= FIRE_ALERT_RADIUS) {
+              warnings.push({ type: 'fire', target: { kind: 'fire', id: inc.id }, dist,
+                html: `<strong>FIRE ALERT</strong> ${escapeHtml(typeLabel(inc.props))} (${escapeHtml(statusInfo(inc.props).text.toLowerCase())}) ${formatDistance(dist)} from ${escapeHtml(t.name)}, ${escapeHtml(incidentPlace(inc.props))}` });
+            }
+            const w = state.qfsWind && state.fireWind[inc.id];
+            if (w && isInEmberZone(inc.lngLat, w, t.lngLat)) {
+              warnings.push({ type: 'ember', target: { kind: 'fire', id: inc.id }, dist,
+                html: `<strong>EMBER ZONE</strong> ${escapeHtml(t.name)} is downwind of a fire ${formatDistance(dist)} away. Wind ${Math.round(w.windSpeed)} km/h from ${compassPoint(w.windDirection)}.` });
+            }
+          }
+        }
+      }
+
+      // One satellite warning per tower, not one per hotspot: a single fire
+      // often shows up as dozens of neighbouring hotspots.
+      if (state.nasaWind && state.firmsOn) {
+        for (const t of state.towers) {
+          let count = 0, nearest = null, nearestIndex = null;
+          Object.keys(state.nasaWindData).forEach((i) => {
+            const h = state.hotspots[i];
+            if (!h || !isInEmberZone(h.lngLat, state.nasaWindData[i], t.lngLat)) return;
+            const d = distanceMetres(h.lngLat, t.lngLat);
+            count++;
+            if (nearest === null || d < nearest) { nearest = d; nearestIndex = i; }
+          });
+          if (count === 0) continue;
+          const w = state.nasaWindData[nearestIndex];
+          warnings.push({ type: 'ember', target: { kind: 'hotspot', id: Number(nearestIndex) }, dist: nearest,
+            html: `<strong>SATELLITE EMBER ZONE</strong> ${escapeHtml(t.name)} is downwind of ${count === 1 ? 'a hotspot' : count + ' hotspots, nearest'} ${formatDistance(nearest)} away. Wind ${Math.round(w.windSpeed)} km/h from ${compassPoint(w.windDirection)}.` });
+        }
+      }
+
+      warnings.sort((a, b) => (a.type === b.type ? a.dist - b.dist : a.type === 'fire' ? -1 : 1));
+      const el = $('#warnings');
+      el.innerHTML = '';
+      warnings.forEach((w) => {
+        const btn = document.createElement('button');
+        btn.className = 'warning warning--' + w.type;
+        btn.innerHTML = '<svg aria-hidden="true"><use href="#i-alert"/></svg><span>' + w.html + '</span>';
+        btn.title = 'Show on the map';
+        btn.onclick = () => { select(w.target.kind, w.target.id); flyToSelected(); };
+        el.appendChild(btn);
+      });
+    }
+
+    // ================================================================ legend
+
+    function updateLegend() {
+      const item = (cls, colour, text) => `<li><span class="swatch ${cls}" style="--swatch:${colour}"></span>${text}</li>`;
+      let html = '';
+      if (state.qfsVisible) {
+        html += '<div class="label legend-title">QFD incidents</div><ul class="legend">';
+        if (state.qfsColour === 'type') {
+          for (const c of Object.values(CATEGORIES)) html += item('swatch--glow', c.colour, c.label);
+        } else {
+          html += item('swatch--glow', COLOURS.fire, 'Fire QFD is responding to');
+          html += item('swatch--dot', COLOURS.fire, 'Other incident (crash, rescue…)');
+        }
+        html += '<li><span></span>Bigger, brighter flames are Going</li></ul>';
+      }
+      if (state.firmsOn) {
+        html += '<div class="label legend-title">Satellite hotspots</div><ul class="legend">';
+        html += item('swatch--dot', COLOURS.hotspot.h, 'High confidence');
+        html += item('swatch--dot', COLOURS.hotspot.n, 'Nominal confidence');
+        html += item('swatch--dot', COLOURS.hotspot.l, 'Low confidence');
+        html += '</ul>';
+      }
+      if ((state.qfsWind && state.qfsVisible) || (state.nasaWind && state.firmsOn)) {
+        html += '<div class="label legend-title">Wind and embers</div><ul class="legend">';
+        if (state.qfsWind) html += item('swatch--cone', COLOURS.wind, 'Ember cone from a QFD fire');
+        if (state.nasaWind) html += item('swatch--cone', COLOURS.nasaWind, 'Ember cone from hotspots');
+        html += '<li><span></span>Arrow points where embers are carried</li></ul>';
+      }
+      if (state.towers.length) {
+        html += '<div class="label legend-title">Watchtowers</div><ul class="legend">';
+        html += item('swatch--dot', TOWER_COLOURS[0], 'Your watchtowers');
+        html += '</ul>';
+      }
+      $('#legend').innerHTML = html || '<p>Turn on a layer to see its key.</p>';
+    }
+
+    // ================================================================ right panel: list and detail cards
+
+    function select(kind, id) {
+      state.selected = { kind, id };
+      markSelectedMarkers();
+      renderDetails();
+      setCollapsed('right', false);
+    }
+
+    function clearSelection() {
+      state.selected = null;
+      markSelectedMarkers();
+      renderDetails();
+    }
+
+    function selectedLngLat() {
+      const s = state.selected;
+      if (!s) return null;
+      if (s.kind === 'fire') { const inc = state.incidents.find((x) => x.id === s.id); return inc && inc.lngLat; }
+      if (s.kind === 'tower') { const t = state.towers.find((x) => x.id === s.id); return t && t.lngLat; }
+      if (s.kind === 'hotspot') { const h = state.hotspots[s.id]; return h && h.lngLat; }
+      return null;
+    }
+
+    function flyToSelected() {
+      const ll = selectedLngLat();
+      if (ll) flyTo(ll);
+    }
+
+    function nearestTower(lngLat) {
+      let best = null;
+      for (const t of state.towers) {
+        const d = distanceMetres(t.lngLat, lngLat);
+        if (!best || d < best.dist) best = { tower: t, dist: d };
+      }
+      return best;
+    }
+
+    function chip(text, tone) {
+      return `<span class="chip${tone ? ' chip--' + tone : ''}">${escapeHtml(text)}</span>`;
+    }
+
+    function renderDetails() {
+      const s = state.selected;
+      if (s && s.kind === 'fire') {
+        const inc = state.incidents.find((x) => x.id === s.id);
+        if (inc) return renderFireCard(inc);
+      }
+      if (s && s.kind === 'tower') {
+        const t = state.towers.find((x) => x.id === s.id);
+        if (t) return renderTowerCard(t);
+      }
+      if (s && s.kind === 'hotspot' && state.hotspots[s.id]) return renderHotspotCard(s.id);
+      state.selected = null;
+      renderIncidentList();
+    }
+
+    function renderIncidentList() {
+      $('#right-title').textContent = 'Incidents';
+      const going = state.incidents.filter((x) => x.going).length;
+      const fires = state.incidents.filter((x) => x.isFire).length;
+      $('#right-chips').innerHTML = state.lastIncidentLoad || state.incidents.length
+        ? chip(going + ' going', 'fire') + chip(fires + ' fires', '') + chip(state.incidentCount + ' total', '')
+        : chip('Loading', '');
+
+      const body = $('#right-body');
+      if (!state.qfsVisible) {
+        body.innerHTML = '<div class="empty"><h3>Incidents are hidden</h3><p>Turn on Incidents in the layers panel to see the list.</p></div>';
+        return;
+      }
+      if (!state.lastIncidentLoad && state.incidents.length === 0) {
+        body.innerHTML = '<div class="empty"><h3>' + (state.incidentLoadError ? 'Incidents didn\'t load' : 'Loading incidents…') + '</h3><p>' +
+          (state.incidentLoadError ? 'Retrying automatically. You can also press Refresh.' : 'Fetching the live list from the Queensland Fire Department.') + '</p></div>';
+        return;
+      }
+
+      let list = state.incidents.slice();
+      if (state.listFilter === 'fires') list = list.filter((x) => x.isFire);
+      if (state.listFilter === 'going') list = list.filter((x) => x.going);
+
+      // Nearest to a watchtower first when there are towers; otherwise
+      // Going fires first, then most recently updated.
+      const withDist = list.map((inc) => ({ inc, near: nearestTower(inc.lngLat) }));
+      if (state.towers.length) withDist.sort((a, b) => a.near.dist - b.near.dist);
+      else withDist.sort((a, b) => (b.inc.going - a.inc.going) || ((b.inc.props.LastUpdate || 0) - (a.inc.props.LastUpdate || 0)));
+
+      let html = `<div class="list-tools">
+        <div class="seg" id="seg-list" role="group" aria-label="Show">
+          <button data-value="all" aria-pressed="${state.listFilter === 'all'}">All</button>
+          <button data-value="fires" aria-pressed="${state.listFilter === 'fires'}">Fires</button>
+          <button data-value="going" aria-pressed="${state.listFilter === 'going'}">Going</button>
+        </div>
+        <span class="hint">${state.towers.length ? 'Nearest first' : 'Going first'}</span>
+      </div>`;
+      if (withDist.length === 0) {
+        html += '<div class="empty"><h3>Nothing to show</h3><p>No incidents match this filter right now.</p></div>';
+      }
+      for (const { inc, near } of withDist) {
+        const st = statusInfo(inc.props);
+        const icon = inc.isFire
+          ? `<svg class="inc__icon" style="--c:${incidentColour(inc)}" viewBox="0 0 24 32" aria-hidden="true"><use href="#i-flame"/></svg>`
+          : `<span class="inc__icon inc__icon--pin" style="--c:${incidentColour(inc)}"></span>`;
+        html += `<button class="inc" data-action="select-fire" data-id="${escapeHtml(inc.id)}" title="Show in 3D">
+          ${icon}
+          <span class="inc__main"><span class="inc__title">${escapeHtml(typeLabel(inc.props))}</span>
+            <span class="inc__sub">${escapeHtml(incidentPlace(inc.props))}${incidentRegion(inc.props) ? ' · ' + escapeHtml(incidentRegion(inc.props)) : ''}</span></span>
+          <span class="inc__meta">${chip(st.text, st.tone)}${near ? `<span class="inc__dist">${formatDistance(near.dist)} from ${escapeHtml(near.tower.name)}</span>` : ''}</span>
+        </button>`;
+      }
+      body.innerHTML = html;
+    }
+
+    function renderFireCard(inc) {
+      const p = inc.props;
+      const st = statusInfo(p);
+      $('#right-title').textContent = typeLabel(p);
+      $('#right-chips').innerHTML = chip(st.text, st.tone) + (state.qfsColour === 'type' ? chip(CATEGORIES[inc.category].label, '') : '');
+
+      const vScene = parseInt(p.VehiclesOnScene || 0, 10);
+      const vRoute = parseInt(p.VehiclesOnRoute || 0, 10);
+      const vAssigned = parseInt(p.VehiclesAssigned || 0, 10);
+      const vehicles = [];
+      if (vScene > 0) vehicles.push(vScene + ' on scene');
+      if (vRoute > 0) vehicles.push(vRoute + ' on the way');
+      if (vAssigned > 0 && vehicles.length === 0) vehicles.push(vAssigned + ' assigned');
+
+      let rows = `<dt>Where</dt><dd>${escapeHtml(incidentPlace(p))}</dd>`;
+      if (incidentRegion(p)) rows += `<dt>Region</dt><dd>${escapeHtml(incidentRegion(p))}</dd>`;
+      rows += `<dt>Status</dt><dd>${escapeHtml(st.detail)}</dd>`;
+      rows += `<dt>Vehicles</dt><dd>${vehicles.length ? vehicles.join(', ') : 'None listed'}</dd>`;
+      if (formatQldTime(p.LastUpdate || p.Last_Update)) rows += `<dt>Updated</dt><dd>${formatQldTime(p.LastUpdate || p.Last_Update)} (QLD)</dd>`;
+      if (formatQldTime(p.Response_Date || p.ResponseDate)) rows += `<dt>Reported</dt><dd>${formatQldTime(p.Response_Date || p.ResponseDate)} (QLD)</dd>`;
+      for (const t of state.towers) rows += `<dt>${escapeHtml(t.name)}</dt><dd class="num">${formatDistance(distanceMetres(t.lngLat, inc.lngLat))} away</dd>`;
+
+      const ref = p.Master_Incident_Number || p.IncidentNumber || '';
+      const iconHtml = inc.isFire
+        ? `<svg class="card__icon" style="--c:${incidentColour(inc)}" viewBox="0 0 24 32" aria-hidden="true"><use href="#i-flame"/></svg>`
+        : '';
+
+      $('#right-body').innerHTML = `
+        <button class="btn btn--small back-btn" data-action="back"><svg aria-hidden="true"><use href="#i-left"/></svg>All incidents</button>
+        <div class="card">
+          <div class="card__head">${iconHtml}<h3>${escapeHtml(incidentPlace(p))}</h3></div>
+          <dl>${rows}</dl>
+          <h4>Conditions now</h4>
+          <div id="weather-box"><p class="hint">Loading weather…</p></div>
+          <div class="btn-row">
+            <button class="btn btn--fire" data-action="fly-selected"><svg aria-hidden="true"><use href="#i-fly"/></svg>Fly to in 3D</button>
+          </div>
+          ${ref ? `<p class="note">QFD ref ${escapeHtml(ref)}</p>` : ''}
+        </div>`;
+      loadWeather(inc);
+    }
+
+    // Temperature, humidity and wind at one incident. Cached for ten minutes
+    // so clicking around doesn't use up the weather service's daily limit.
+    function loadWeather(inc) {
+      const cached = state.weatherCache[inc.id];
+      if (cached && Date.now() - cached.at < 10 * 60 * 1000) { showWeather(inc.id, cached.data); return; }
+      const url = OPEN_METEO_URL + '?latitude=' + inc.lngLat[1].toFixed(4) + '&longitude=' + inc.lngLat[0].toFixed(4) +
+        '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m';
+      fetch(url)
+        .then((r) => r.json().catch(() => null).then((d) => { if (!r.ok || !d || d.error || !d.current) throw new Error((d && d.reason) || 'HTTP ' + r.status); return d.current; }))
+        .then((cur) => {
+          const data = { temp: Math.round(cur.temperature_2m), humidity: Math.round(cur.relative_humidity_2m), windSpeed: Math.round(cur.wind_speed_10m), windDirection: cur.wind_direction_10m };
+          state.weatherCache[inc.id] = { at: Date.now(), data };
+          showWeather(inc.id, data);
+        })
+        .catch((err) => showWeather(inc.id, null, err.message));
+    }
+
+    function showWeather(incId, w, error) {
+      const box = $('#weather-box');
+      if (!box || !state.selected || state.selected.kind !== 'fire' || state.selected.id !== incId) return;
+      if (!w) { box.innerHTML = `<p class="hint">Weather unavailable right now${error ? ' (' + escapeHtml(error.replace(/\.+$/, '')) + ')' : ''}.</p>`; return; }
+      box.innerHTML = `<div class="weather">
+        <div><b>${w.windSpeed}<small style="font-size:12px"> km/h</small></b><span>Wind from ${compassPoint(w.windDirection)} <span class="wind-dir" style="transform:rotate(${downwindBearing(w.windDirection)}deg)">↑</span></span></div>
+        <div><b>${w.temp}°</b><span>Temperature</span></div>
+        <div><b>${w.humidity}%</b><span>Humidity</span></div>
+      </div>`;
+    }
+
+    function renderTowerCard(t) {
+      $('#right-title').textContent = t.name;
+      $('#right-chips').innerHTML = chip('Watchtower', 'live');
+
+      let near = '';
+      if (!state.lastIncidentLoad) {
+        near = '<p class="hint">Incident data hasn\'t loaded yet, so nearby fires can\'t be checked.</p>';
+      } else {
+        const top = state.incidents.map((inc) => ({ inc, d: distanceMetres(t.lngLat, inc.lngLat) })).sort((a, b) => a.d - b.d).slice(0, 4);
+        near = top.length
+          ? '<div class="near">' + top.map(({ inc, d }) =>
+              `<button data-action="select-fire" data-id="${escapeHtml(inc.id)}"><span class="num">${formatDistance(d)}</span><span>${escapeHtml(typeLabel(inc.props))} · ${escapeHtml(incidentPlace(inc.props))}</span></button>`).join('') + '</div>'
+            + `<p class="note">As of ${formatClock(state.lastIncidentLoad)}.</p>`
+          : '<p class="hint">No active incidents in Queensland right now.</p>';
+      }
+
+      $('#right-body').innerHTML = `
+        <button class="btn btn--small back-btn" data-action="back"><svg aria-hidden="true"><use href="#i-left"/></svg>All incidents</button>
+        <div class="card" style="--c:${t.colour}">
+          <div class="card__head">
+            <input class="name-input" id="tower-name" value="${escapeHtml(t.name)}" maxlength="40" aria-label="Watchtower name">
+          </div>
+          <p class="note num">${t.lngLat[1].toFixed(5)}, ${t.lngLat[0].toFixed(5)}</p>
+          <h4>Nearest incidents</h4>
+          ${near}
+          <h4>Notes</h4>
+          <textarea id="tower-notes" placeholder="Access routes, hazards, who to call…">${escapeHtml(t.notes || '')}</textarea>
+          <div class="btn-row">
+            <button class="btn" data-action="fly-selected"><svg aria-hidden="true"><use href="#i-fly"/></svg>Fly to in 3D</button>
+            <button class="btn btn--danger" data-action="remove-tower" data-id="${t.id}"><svg aria-hidden="true"><use href="#i-trash"/></svg>Remove</button>
+          </div>
+        </div>`;
+      $('#tower-name').addEventListener('change', (e) => renameTower(t.id, e.target.value));
+      $('#tower-notes').addEventListener('input', (e) => { t.notes = e.target.value; saveTowers(); });
+    }
+
+    function renderHotspotCard(index) {
+      const h = state.hotspots[index];
+      const fp = h.props;
+      const conf = { h: ['High', 'danger'], n: ['Nominal', 'fire'], l: ['Low', 'warn'] }[fp.confidence];
+      $('#right-title').textContent = 'Satellite hotspot';
+      $('#right-chips').innerHTML = chip(conf[0] + ' confidence', conf[1]);
+
+      const satNames = { N: 'Suomi-NPP', N20: 'NOAA-20', N21: 'NOAA-21', 1: 'NOAA-20', 2: 'NOAA-21', T: 'Terra', A: 'Aqua' };
+      const sat = satNames[fp.satellite] || fp.satellite || '—';
+
+      // acq_time is UTC as HHMM (sometimes without leading zeros)
+      let when = fp.acq_date || '—';
+      const hhmm = String(fp.acq_time || '').padStart(4, '0');
+      const d = new Date(fp.acq_date + 'T' + hhmm.slice(0, 2) + ':' + hhmm.slice(2) + ':00Z');
+      if (!isNaN(d)) when = d.toLocaleString('en-AU', { timeZone: 'Australia/Brisbane', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' (QLD)';
+
+      const frp = parseFloat(fp.frp);
+      const frpText = isNaN(frp) ? '—' : (frp < 10 ? 'Low' : frp < 50 ? 'Moderate' : frp < 200 ? 'High' : 'Extreme') + ` (${frp} MW)`;
+
+      let rows = `<dt>Detected</dt><dd>${escapeHtml(when)}</dd>
+        <dt>Fire power</dt><dd>${escapeHtml(frpText)}</dd>
+        <dt>Satellite</dt><dd>${escapeHtml(sat)} (${escapeHtml(fp.instrument || 'VIIRS')})</dd>
+        <dt>Pass</dt><dd>${fp.daynight === 'D' ? 'Daytime' : 'Night-time'}</dd>`;
+      for (const t of state.towers) rows += `<dt>${escapeHtml(t.name)}</dt><dd class="num">${formatDistance(distanceMetres(t.lngLat, h.lngLat))} away</dd>`;
+
+      $('#right-body').innerHTML = `
+        <button class="btn btn--small back-btn" data-action="back"><svg aria-hidden="true"><use href="#i-left"/></svg>All incidents</button>
+        <div class="card">
+          <div class="card__head"><h3>${h.lngLat[1].toFixed(4)}, ${h.lngLat[0].toFixed(4)}</h3></div>
+          <dl>${rows}</dl>
+          <p class="note">Heat seen from orbit, not a confirmed fire report. Hotspots can show a fire before it is reported, but they also pick up hot roofs, flares and burn-offs.</p>
+          <div class="btn-row"><button class="btn btn--fire" data-action="fly-selected"><svg aria-hidden="true"><use href="#i-fly"/></svg>Fly to in 3D</button></div>
+        </div>`;
+    }
+
+    // ================================================================ panels
+
+    function setCollapsed(side, collapsed) {
+      document.body.classList.toggle(side + '-collapsed', collapsed);
+    }
+
+    // ================================================================ layer controls
+
+    function setSeg(el, value) {
+      el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === String(value))));
+    }
+
+    function onSeg(el, handler) {
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-value]');
+        if (!b) return;
+        handler(b.dataset.value);
+      });
+    }
+
+    function setRowOn(rowId, on) {
+      $(rowId).classList.toggle('is-off', !on);
+    }
+
+    function wireControls() {
+      // ---- QFD incidents
+      $('#tog-qfs').addEventListener('change', (e) => {
+        state.qfsVisible = e.target.checked;
+        setRowOn('#row-qfs', state.qfsVisible);
+        if (!state.qfsVisible && state.selected && state.selected.kind === 'fire') state.selected = null;
+        renderIncidents();
+        drawWind();
+        drawDistances();
+        updateWarnings();
+        updateLegend();
+        renderDetails();
+        if (state.qfsVisible && state.qfsWind && Object.keys(state.fireWind).length === 0) refreshQfsWind();
+      });
+      onSeg($('#seg-qfs-colour'), (v) => {
+        state.qfsColour = v;
+        setSeg($('#seg-qfs-colour'), v);
+        renderIncidents();
+        updateLegend();
+        renderDetails();
+      });
+      $('#tog-qfs-wind').addEventListener('change', (e) => {
+        if (e.target.checked && !state.qfsVisible) {
+          e.target.checked = false;
+          showToast('Turn Incidents on first to see their wind.');
+          return;
+        }
+        state.qfsWind = e.target.checked;
+        setRowOn('#row-qfs-wind', state.qfsWind);
+        if (state.qfsWind) refreshQfsWind();
+        else { state.fireWind = {}; drawWind(); }
+        updateWarnings();
+        updateLegend();
+      });
+      onSeg($('#seg-qfs-dist'), (v) => {
+        if (v !== '0' && state.towers.length === 0) { showToast('Add a watchtower first: tap the tower button, then the map.'); return; }
+        state.qfsDistance = Number(v);
+        setSeg($('#seg-qfs-dist'), v);
+        drawDistances();
+      });
+
+      // ---- NASA
+      $('#tog-firms').addEventListener('change', (e) => {
+        state.firmsOn = e.target.checked;
+        setRowOn('#row-firms', state.firmsOn);
+        if (state.firmsOn && !state.firmsLoaded) loadHotspots();
+        else renderHotspots();
+        if (!state.firmsOn) {
+          // dependent layers switch off with it
+          state.nasaWind = false;
+          state.nasaWindData = {};
+          $('#tog-nasa-wind').checked = false;
+          setRowOn('#row-nasa-wind', false);
+          state.nasaDistance = 0;
+          setSeg($('#seg-nasa-dist'), 0);
+          if (state.selected && state.selected.kind === 'hotspot') clearSelection();
+        }
+        drawWind();
+        drawDistances();
+        updateWarnings();
+        updateLegend();
+      });
+      $('#tog-nasa-wind').addEventListener('change', (e) => {
+        if (e.target.checked && !state.firmsOn) {
+          e.target.checked = false;
+          showToast('Turn on Heat hotspots first.');
+          return;
+        }
+        state.nasaWind = e.target.checked;
+        setRowOn('#row-nasa-wind', state.nasaWind);
+        if (state.nasaWind) refreshNasaWind();
+        else { state.nasaWindData = {}; drawWind(); }
+        updateWarnings();
+        updateLegend();
+      });
+      onSeg($('#seg-nasa-dist'), (v) => {
+        if (v !== '0' && state.towers.length === 0) { showToast('Add a watchtower first: tap the tower button, then the map.'); return; }
+        if (v !== '0' && !state.firmsOn) { showToast('Turn on Heat hotspots first.'); return; }
+        state.nasaDistance = Number(v);
+        setSeg($('#seg-nasa-dist'), v);
+        drawDistances();
+      });
+
+      // ---- base map and relief
+      onSeg($('#seg-base'), (v) => {
+        state.basemap = v;
+        setSeg($('#seg-base'), v);
+        for (const key of Object.keys(BASEMAPS)) {
+          if (map.getLayer('base-' + key)) map.setLayoutProperty('base-' + key, 'visibility', baseVisible(key) ? 'visible' : 'none');
+        }
+        $('#base-sub').textContent = BASEMAPS[v].label;
+      });
+      $('#tog-relief').addEventListener('change', (e) => {
+        state.relief = e.target.checked;
+        setRowOn('#row-relief', state.relief);
+        if (map.getLayer('relief')) map.setLayoutProperty('relief', 'visibility', state.relief ? 'visible' : 'none');
+      });
+
+      // ---- status and towers
+      $('#btn-refresh').addEventListener('click', loadIncidents);
+      $('#btn-add-tower').addEventListener('click', () => setPlacing(!state.placing));
+      $('#btn-gps').addEventListener('click', placeTowerAtGps);
+      $('#tower-list').addEventListener('change', (e) => {
+        const id = e.target.dataset.tower;
+        if (id !== undefined) renameTower(Number(id), e.target.value);
+      });
+
+      // ---- map tools
+      $('#zoom-in').onclick = () => map.zoomIn();
+      $('#zoom-out').onclick = () => map.zoomOut();
+      $('#view-home').onclick = () => map.flyTo({ center: HOME.center, zoom: HOME.zoom, pitch: state.terrain3d ? PITCH_3D : 0, bearing: state.terrain3d ? -20 : 0, padding: framePadding(), duration: 1400 });
+      $('#view-qld').onclick = () => map.fitBounds(QLD_BOUNDS, { padding: framePadding(), bearing: 0, pitch: state.terrain3d ? 40 : 0, duration: 1400 });
+      $('#reset-north').onclick = () => map.easeTo({ bearing: 0, pitch: 0, duration: 500 });
+      $('#place-tower').onclick = () => setPlacing(!state.placing);
+      $('#terrain-3d').onclick = () => { if (map.getSource('dem')) set3D(!state.terrain3d); };
+
+      // ---- panels
+      $('#collapse-left').onclick = () => setCollapsed('left', true);
+      $('#expand-left').onclick = () => setCollapsed('left', false);
+      $('#collapse-right').onclick = () => setCollapsed('right', true);
+      $('#expand-right').onclick = () => setCollapsed('right', false);
+      // On phones the incidents panel is a bottom sheet: tap its head to open or close it.
+      $('#right-head').addEventListener('click', (e) => {
+        if (window.innerWidth > 720 || e.target.closest('button')) return;
+        setCollapsed('right', !document.body.classList.contains('right-collapsed'));
+      });
+
+      // ---- everything clickable inside the panels (rendered as HTML)
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-action]');
+        if (!el) return;
+        const id = el.dataset.id;
+        switch (el.dataset.action) {
+          case 'select-fire': select('fire', id); flyToSelected(); break;
+          case 'back': clearSelection(); break;
+          case 'fly-selected': flyToSelected(); break;
+          case 'fly-tower': select('tower', Number(id)); flyToSelected(); break;
+          case 'remove-tower': removeTower(Number(id)); break;
+        }
+      });
+      $('#right-body').addEventListener('click', (e) => {
+        const b = e.target.closest('#seg-list button[data-value]');
+        if (!b) return;
+        state.listFilter = b.dataset.value;
+        renderIncidentList();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.placing) setPlacing(false);
+      });
+    }
+
+    // ================================================================ map clicks
+
+    function wireMap() {
+      const clickable = ['incident-glow', 'hotspot-core', 'hotspot-glow'];
+
+      map.on('click', (e) => {
+        if (state.placing) { addTower([e.lngLat.lng, e.lngLat.lat]); return; }
+        const box = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+        const hits = map.queryRenderedFeatures(box, { layers: clickable.filter((l) => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none') });
+        const inc = hits.find((f) => f.layer.id === 'incident-glow');
+        if (inc) { select('fire', inc.properties.id); return; }
+        // the closest hotspot to the tap
+        const spots = hits.filter((f) => f.layer.id.startsWith('hotspot'));
+        if (spots.length) {
+          let best = spots[0], bestD = Infinity;
+          for (const f of spots) {
+            const p = map.project(f.geometry.coordinates);
+            const d = Math.hypot(p.x - e.point.x, p.y - e.point.y);
+            if (d < bestD) { bestD = d; best = f; }
+          }
+          select('hotspot', best.properties.index);
+          return;
+        }
+        if (state.selected) clearSelection();
+      });
+
+      for (const id of ['hotspot-core']) {
+        map.on('mouseenter', id, () => { if (!state.placing) map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
+      }
+    }
+
+    // ================================================================ start
+
+    async function onMapLoad() {
+      // Labels are drawn on a canvas, so wait (briefly) for the Inter font.
+      try { await Promise.race([document.fonts.load('600 12px Inter'), new Promise((r) => setTimeout(r, 1500))]); } catch (e) { /* fallback font is fine */ }
+
+      addBaseLayers();
+      addDataLayers();
+      wireMap();
+      loadTowers();
+      updateLegend();
+      renderDetails();
+      loadIncidents(); // schedules its own next refresh
+
+      // Keep the "x min ago" wording current.
+      setInterval(updateDataStatus, 30000);
+
+      // Phones pause background tabs, so data can be hours old when someone
+      // comes back. Refresh straight away.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        const age = state.lastIncidentLoad ? Date.now() - state.lastIncidentLoad.getTime() : Infinity;
+        if (age > RETRY_MS) loadIncidents(); else updateDataStatus();
+      });
+
+      // for checking the maths from the browser console
+      window.bushfire3d = { state, map, distanceMetres, bearingDegrees, destination, isInEmberZone, emberConeRing, confidenceLevel, typeLabel, incidentCategory };
+    }
+
+    if (window.innerWidth <= 720) {
+      // phones: the map first; layers in a drawer, incidents in a bottom sheet
+      setCollapsed('left', true);
+      setCollapsed('right', true);
+    }
+    wireControls();
+    renderTowerList();
+    try {
+      createMap();
+    } catch (e) {
+      console.error(e);
+      showToast('The 3D map couldn\'t start on this device (' + e.message + ').', 'error', 0);
+    }
+  </script>
+</body>
+</html>
